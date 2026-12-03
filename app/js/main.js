@@ -14,10 +14,12 @@ const LABEL = { like: "Like", dislike: "Dislike", superlike: "Super like", ignor
 const Y = { like: 1, superlike: 1, ignore: 0.25, dislike: 0 };
 const WEIGHT = { like: 1, superlike: 2, dislike: 1, ignore: 1 };
 const MIN_LABELED = 8, MIN_PER_CLASS = 2;
+const LIST_PAGE = 50;
 
 const state = {
   source: new BatchSource(),
   latestDate: null,
+  latestView: "cards",   // cards (tinder) | list (browse); persisted
   categories: [],        // user setting: selected category codes, e.g. "cs.LG"
   ratedIds: new Set(),
   tab: "latest",     // latest | rate | library | settings
@@ -193,6 +195,17 @@ function showSheet(a) {
   document.body.append(el);
 }
 
+const viewBar = () => `<div class="viewbar">${["cards", "list"].map((v) =>
+  `<button data-view="${v}" class="${state.latestView === v ? "active" : ""}">${v === "cards" ? "Cards" : "List"}</button>`).join("")}</div>`;
+
+function bindViewBar() {
+  $view.querySelectorAll("[data-view]").forEach((b) => (b.onclick = async () => {
+    state.latestView = b.dataset.view;
+    await setSetting("latestView", state.latestView);
+    render();
+  }));
+}
+
 function renderDeck() {
   const deck = decks[state.tab];
   const queue = deck.queue;
@@ -201,15 +214,17 @@ function renderDeck() {
     document.getElementById("retry").onclick = () => { deck.stale = true; render(); };
     return;
   }
+  const bar = state.tab === "latest" ? viewBar() : "";
   if (!queue.length) {
-    $view.innerHTML = state.tab === "latest"
+    $view.innerHTML = bar + (state.tab === "latest"
       ? `<div class="empty">You have been through the whole latest batch for your categories. 🎉<br><small>Come back after the next batch, or change categories in ⚙ Settings.</small></div>`
-      : `<div class="empty">No unrated articles left in the recent batches for your categories.<br><small>Change categories in ⚙ Settings, or come back after the next batch.</small></div>`;
+      : `<div class="empty">No unrated articles left in the recent batches for your categories.<br><small>Change categories in ⚙ Settings, or come back after the next batch.</small></div>`);
+    bindViewBar();
     return;
   }
   const [top, next] = queue;
   const showScore = state.tab === "latest";  // not in the training window: avoid anchoring the labels
-  $view.innerHTML = `
+  $view.innerHTML = `${bar}
     <div class="deck">${next ? cardHtml(next, false, showScore) : ""}${cardHtml(top, true, showScore)}</div>
     <div class="actions">
       <button id="undo" title="Undo" ${deck.last ? "" : "disabled"}>↺</button>
@@ -219,12 +234,90 @@ function renderDeck() {
       <button id="b-like" class="like" title="Like (→)">♥</button>
     </div>
     <div class="left">${state.tab === "latest" ? `${queue.length} left in this batch` : ""}</div>`;
+  bindViewBar();
   attachSwipe($view.querySelector(".card.top"), { onDecision: decide, onTap: () => showSheet(top) });
   $view.querySelector("#undo").onclick = undo;
   $view.querySelector("#b-dislike").onclick = () => decide("dislike");
   $view.querySelector("#b-ignore").onclick = () => decide("ignore");
   $view.querySelector("#b-super").onclick = () => decide("superlike");
   $view.querySelector("#b-like").onclick = () => decide("like");
+}
+
+/* Latest batch, browse mode: the same model ranking as the deck, but nothing is obligatory. */
+const RATE_BTNS = [["like", "♥", "Like"], ["superlike", "★", "Super like"], ["dislike", "✕", "Dislike"], ["ignore", "⊘", "Ignore"]];
+
+async function renderLatestList() {
+  let batch;
+  try {
+    batch = await state.source.latest();
+  } catch (e) {
+    $view.innerHTML = `${viewBar()}<div class="empty">Could not load the latest batch.<br><small>${esc(e.message)}</small><br><button id="retry">Retry</button></div>`;
+    document.getElementById("retry").onclick = render;
+    bindViewBar();
+    return;
+  }
+  state.latestDate = batch.date;
+  updateStatus();
+  const wanted = new Set(state.categories);
+  const ratings = new Map((await getRated()).map((r) => [r.id, r.rating]));
+  // order is fixed when the list is opened: it must not jump around while you read
+  const ordered = rankLatest(batch.papers.filter((p) => matches(p, wanted)), score);
+  const byId = new Map(ordered.map((p) => [p.id, p]));
+  let shown = 0;
+
+  const row = (p) => {
+    const s = score(p), r = ratings.get(p.id);
+    return `<details data-id="${esc(p.id)}" class="${r ? "rated" : ""}"><summary>
+        <span class="t">${esc(p.title)}</span>
+        ${s == null ? "" : `<span class="badge match">≈${Math.round(s * 100)}%</span>`}
+        <span class="badge rbadge" ${r ? "" : "hidden"}>${r ? esc(LABEL[r]) : ""}</span>
+        <div class="meta">${esc(p.primary_category)} · ${esc(p.authors.split(";").slice(0, 3).join(","))}</div></summary>
+      <div class="body"><p>${esc(p.abstract)}</p>
+        <div class="chips">${p.categories.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
+        <p><a href="${esc(p.link)}" target="_blank" rel="noopener">arXiv page</a> · <a href="${esc(p.pdf_link)}" target="_blank" rel="noopener">PDF</a></p>
+        <div class="rate">${RATE_BTNS.map(([k, icon, name]) => `<button data-r="${k}" class="${r === k ? "active" : ""}">${icon} ${name}</button>`).join("")}</div>
+      </div></details>`;
+  };
+
+  $view.innerHTML = `${viewBar()}<div class="page feed">
+    <p class="note">${ordered.length} papers in your categories · ${state.model ? "ranked by your taste model" : "random order (rate papers to train the model)"}.
+      Rating here is optional; tap a paper to read it.</p>
+    <div id="rows"></div><button class="more" hidden></button></div>`;
+  bindViewBar();
+  const rows = $view.querySelector("#rows"), more = $view.querySelector(".more");
+  const showMore = () => {
+    rows.insertAdjacentHTML("beforeend", ordered.slice(shown, shown + LIST_PAGE).map(row).join(""));
+    shown = Math.min(shown + LIST_PAGE, ordered.length);
+    more.hidden = shown >= ordered.length;
+    more.textContent = `Show more (${ordered.length - shown} left)`;
+  };
+  more.onclick = showMore;
+  showMore();
+
+  rows.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-r]");
+    if (!btn) return;
+    const el = btn.closest("details"), p = byId.get(el.dataset.id), r = btn.dataset.r;
+    if (ratings.get(p.id) === r) {  // tapping the active rating again removes it
+      await unrateArticle(p.id);
+      ratings.delete(p.id);
+      state.ratedIds.delete(p.id);
+    } else {
+      await rateArticle(toRecord(p), r);
+      ratings.set(p.id, r);
+      state.ratedIds.add(p.id);
+      for (const d of Object.values(decks)) d.queue = d.queue.filter((a) => a.id !== p.id);
+    }
+    decks.latest.stale = true;
+    const cur = ratings.get(p.id);
+    el.classList.toggle("rated", !!cur);
+    const badge = el.querySelector(".rbadge");
+    badge.hidden = !cur;
+    badge.textContent = cur ? LABEL[cur] : "";
+    el.querySelectorAll("[data-r]").forEach((b) => b.classList.toggle("active", b.dataset.r === cur));
+    updateStatus();
+    trainSoon();
+  });
 }
 
 async function renderLibrary() {
@@ -310,7 +403,10 @@ async function render() {
   $view.onchange = null;
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
   updateStatus();
-  if (state.tab === "latest" || state.tab === "rate") {
+  if (state.tab === "latest" && state.latestView === "list") {
+    $view.innerHTML = `<div class="empty">Loading…</div>`;
+    await renderLatestList();
+  } else if (state.tab === "latest" || state.tab === "rate") {
     const d = decks[state.tab];
     if (d.stale || (state.tab === "rate" && !d.queue.length)) {
       $view.innerHTML = `<div class="empty">Loading…</div>`;
@@ -328,7 +424,7 @@ document.addEventListener("click", (e) => {
   if (t) { state.tab = t.dataset.tab; render(); }
 });
 document.addEventListener("keydown", (e) => {
-  if (!decks[state.tab] || document.querySelector(".sheet-bg")) return;
+  if (!decks[state.tab] || (state.tab === "latest" && state.latestView === "list") || document.querySelector(".sheet-bg")) return;
   const dir = { ArrowRight: "like", ArrowLeft: "dislike", ArrowUp: "superlike", ArrowDown: "ignore" }[e.key];
   if (dir) { e.preventDefault(); decide(dir); }
 });
@@ -337,6 +433,7 @@ document.addEventListener("keydown", (e) => {
   state.categories = await getSetting("categories", []);
   state.ratedIds = await getRatedIds();
   state.model = await getSetting(`model:${ENCODER}`, null);
+  state.latestView = await getSetting("latestView", "cards");
   // first run: no categories chosen yet -> open settings (user can leave empty = everything)
   if (!(await getSetting("onboarded", false))) {
     state.tab = "settings";

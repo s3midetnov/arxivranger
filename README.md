@@ -18,6 +18,8 @@ Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt`
 ## App (windows)
 - **Latest batch** (left button): swipe deck of the newest batch within the user's categories, best predicted
   like-probability first (stable random order until the model is trained). Shows a "≈NN% like" badge.
+  A **Cards | List** toggle switches to a browse list (same order, expandable abstracts, optional inline rating
+  buttons; rated papers stay in place, dimmed). The choice is remembered.
 - **Rate papers** (right button): swipe deck drawn from the last 3 batches to train the model
   (right = like, left = dislike, up = super like, down = ignore). Currently uniform random; no badge, to avoid
   anchoring the labels. The selection lives in `app/js/strategy.js` (`selectForTraining`, with a Thompson-sampling

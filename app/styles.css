@@ -56,3 +56,18 @@ input[type=checkbox] { width: 18px; height: 18px; vertical-align: -3px; margin-r
 .sheet { background: var(--card); width: 100%; max-width: 640px; max-height: 85vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
 .sheet h2 { margin-top: 0; font-size: 19px; }
 .sheet a { color: var(--accent); }
+
+.viewbar { display: flex; justify-content: center; gap: 0; padding: 4px 0; }
+.viewbar button { border: 1px solid var(--line); background: var(--card); padding: 5px 18px; font-size: 13px; cursor: pointer; }
+.viewbar button:first-child { border-radius: 8px 0 0 8px; } .viewbar button:last-child { border-radius: 0 8px 8px 0; }
+.viewbar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.feed details { background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.feed details.rated { opacity: .6; }
+.feed details[open].rated { opacity: 1; }
+.feed summary { cursor: pointer; list-style: none; }
+.feed summary::-webkit-details-marker { display: none; }
+.feed .t { font-weight: 600; }
+.feed .body { margin-top: 8px; font-size: 14px; }
+.feed a { color: var(--accent); }
+.badge { font-size: 12px; background: var(--bg); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+.more { display: block; margin: 12px auto; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 16px; cursor: pointer; }

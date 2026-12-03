@@ -19,10 +19,11 @@ const LIST_PAGE = 50;
 const state = {
   source: new BatchSource(),
   latestDate: null,
+  onbStep: 0,            // onboarding slide: 0 welcome, 1 topics, 2 ready
   latestView: "cards",   // cards (tinder) | list (browse); persisted
   categories: [],        // user setting: selected category codes, e.g. "cs.LG"
   ratedIds: new Set(),
-  tab: "latest",     // latest | rate | library | settings
+  tab: "latest",     // latest | rate | library | settings | intro | onboarding
   libFilter: "all",
   error: null,
   model: null,           // {encoder, w, b, n, pos, neg, trained_at}: p(like) = sigmoid(w·x + b)
@@ -352,11 +353,109 @@ async function renderLibrary() {
   }));
 }
 
-async function renderSettings() {
+/* ---------- category tree (settings + onboarding) ---------- */
+function treeHtml(tree, sel) {
+  return Object.entries(tree).map(([g, { title, subs }]) => {
+    const codes = Object.keys(subs).sort();
+    const n = codes.filter((c) => sel.has(c)).length;
+    return `<details ${n ? "open" : ""}><summary><label><input type="checkbox" data-group="${esc(g)}"> ${esc(title)}</label> <small class="cnt"></small></summary>
+      ${codes.map((c) => `<label class="sub"><input type="checkbox" data-code="${esc(c)}" data-in="${esc(g)}" ${sel.has(c) ? "checked" : ""}> <b>${esc(c)}</b> ${subs[c] !== c ? esc(subs[c]) : ""}</label>`).join("")}
+    </details>`;
+  }).join("");
+}
+
+// update group checkboxes / counters in place (no re-render: keeps scroll position and open groups)
+function refreshTree(root) {
+  root.querySelectorAll("details").forEach((d) => {
+    const boxes = [...d.querySelectorAll("[data-code]")], n = boxes.filter((b) => b.checked).length;
+    const g = d.querySelector("[data-group]");
+    g.checked = n === boxes.length;
+    g.indeterminate = n > 0 && n < boxes.length;
+    d.querySelector(".cnt").textContent = `${n}/${boxes.length}`;
+  });
+}
+
+function bindTree(root, onChange) {
+  refreshTree(root);
+  root.onchange = async (e) => {
+    const t = e.target;
+    if (t.dataset.group) root.querySelectorAll(`[data-in="${CSS.escape(t.dataset.group)}"]`).forEach((b) => (b.checked = t.checked));
+    refreshTree(root);
+    state.categories = [...root.querySelectorAll("[data-code]:checked")].map((b) => b.dataset.code);
+    markStale();
+    await setSetting("categories", state.categories);
+    onChange?.();
+  };
+}
+
+async function loadTree() {
   let extra = [];
   try { extra = await state.source.knownCategories(); } catch { /* offline: static taxonomy only */ }
-  const tree = buildTree(extra);
-  const sel = new Set(state.categories);
+  return buildTree(extra);
+}
+
+/* ---------- intro / onboarding ---------- */
+const introHtml = () => `
+  <p>ArxivRanger helps you keep up with new arXiv papers. Every weekday arXiv announces a fresh batch of
+  thousands of papers; the app learns what <b>you</b> like and puts the best matches first.</p>
+  <ul class="intro">
+    <li><b>Rate papers</b>: swipe through recent papers to teach the app your taste.<br>
+      <span class="keys">→ ♥ like &nbsp; ← ✕ dislike &nbsp; ↑ ★ super like &nbsp; ↓ ⊘ ignore</span></li>
+    <li><b>Latest batch</b>: the newest papers from your topics, best predicted matches first. Swipe through them
+      or browse them as a list; rating there is optional.</li>
+  </ul>
+  <p class="note">Everything runs on your device: your ratings and the taste model are stored only in this browser
+  and are never sent anywhere.</p>`;
+
+function onboardingNav(step, back) {
+  $view.querySelector("#onb-back")?.addEventListener("click", () => { state.onbStep = back; render(); });
+}
+
+async function renderOnboarding() {
+  const step = state.onbStep;
+  if (step === 0) {
+    $view.innerHTML = `<div class="onb"><h2>Welcome to ArxivRanger! 👋</h2>${introHtml()}
+      <button class="primary" id="onb-next">Choose your topics →</button></div>`;
+    $view.querySelector("#onb-next").onclick = () => { state.onbStep = 1; render(); };
+  } else if (step === 1) {
+    const tree = await loadTree();
+    $view.innerHTML = `<div class="onb tree"><h2>Choose your topics</h2>
+      <p class="note">Pick the arXiv topics and subtopics you want to follow. You can change this at any time
+      later in ⚙ Settings. Leave everything unchecked to see all papers.</p>
+      <div id="tree">${treeHtml(tree, new Set(state.categories))}</div>
+      <div class="onb-footer"><button class="link" id="onb-back">← Back</button>
+        <span id="onb-count"></span><button class="primary" id="onb-next">Continue →</button></div></div>`;
+    const count = () => { $view.querySelector("#onb-count").textContent = state.categories.length ? `${state.categories.length} selected` : "all topics"; };
+    count();
+    bindTree($view.querySelector("#tree"), count);
+    onboardingNav(step, 0);
+    $view.querySelector("#onb-next").onclick = async () => {
+      await setSetting("onboarded", true);  // never show the setup again
+      state.onbStep = 2;
+      render();
+    };
+  } else {
+    $view.innerHTML = `<div class="onb"><h2>You're all set! 🎉</h2>
+      <p>You follow ${state.categories.length ? `${state.categories.length} topic${state.categories.length > 1 ? "s" : ""}` : "all topics"}.
+      You can change them any time in ⚙ Settings, and re-read the introduction there too.</p>
+      <p>The more you swipe, the better the ranking gets. Where do you want to start?</p>
+      <div class="two">
+        <button class="primary" data-go="rate">Rate papers<small>Train the app with a few swipes (recommended first)</small></button>
+        <button class="primary alt" data-go="latest">Latest batch<small>Today's papers (random order until the app knows your taste)</small></button>
+      </div><button class="link" id="onb-back">← Back</button></div>`;
+    onboardingNav(step, 1);
+    $view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; render(); }));
+  }
+}
+
+function renderIntro() {
+  $view.innerHTML = `<div class="onb"><h2>About ArxivRanger</h2>${introHtml()}
+    <button class="primary" id="intro-close">Back to settings</button></div>`;
+  $view.querySelector("#intro-close").onclick = () => { state.tab = "settings"; render(); };
+}
+
+async function renderSettings() {
+  const tree = await loadTree();
   const lab = await labeled();
   const m = state.model;
   const modelHtml = !state.source.encoder
@@ -365,42 +464,26 @@ async function renderSettings() {
       ? `Trained on ${m.n} ratings (${m.pos} likes, ${m.neg} dislikes/ignores). The Latest batch tab is ranked by predicted like probability.`
       : `Needs ≥${MIN_LABELED} rated papers with ≥${MIN_PER_CLASS} likes and ≥${MIN_PER_CLASS} dislikes/ignores (now ${lab.rows.length}: ${lab.pos} likes, ${lab.neg} dislikes/ignores). Until then the Latest batch tab is in random order.`;
   $view.innerHTML = `<div class="page">
+    <button id="show-intro" class="link">ⓘ Show introduction</button>
+    <p class="note">Pick the topics you care about. Nothing selected = everything.</p>
+    <div id="tree">${treeHtml(tree, new Set(state.categories))}</div>
     <div class="model"><b>Taste model</b> · ${esc(ENCODER)}<br>${modelHtml}<br>
       <button id="m-retrain">Retrain</button><button id="m-reset">Reset</button></div>
-    <p class="note">Pick the categories you care about. Nothing selected = everything.</p>
-    ${Object.entries(tree).map(([g, { title, subs }]) => {
-      const codes = Object.keys(subs).sort();
-      const n = codes.filter((c) => sel.has(c)).length;
-      return `<details ${n ? "open" : ""}><summary><label><input type="checkbox" data-group="${esc(g)}" ${n === codes.length ? "checked" : ""}> ${esc(title)}</label> <small>${n}/${codes.length}</small></summary>
-        ${codes.map((c) => `<label class="sub"><input type="checkbox" data-code="${esc(c)}" data-in="${esc(g)}" ${sel.has(c) ? "checked" : ""}> <b>${esc(c)}</b> ${subs[c] !== c ? esc(subs[c]) : ""}</label>`).join("")}
-      </details>`;
-    }).join("")}
   </div>`;
-  $view.querySelectorAll("[data-group]").forEach((el) => {
-    const boxes = [...$view.querySelectorAll(`[data-in="${CSS.escape(el.dataset.group)}"]`)];
-    el.indeterminate = !el.checked && boxes.some((b) => b.checked);
-  });
+  bindTree($view.querySelector("#tree"));
+  $view.querySelector("#show-intro").onclick = () => { state.tab = "intro"; render(); };
   $view.querySelector("#m-retrain").onclick = async () => { await retrain(); renderSettings(); };
   $view.querySelector("#m-reset").onclick = async () => {
     trainSeq++; state.model = null;
     await setSetting(`model:${ENCODER}`, null);
     updateStatus(); renderSettings();
   };
-  $view.onchange = async (e) => {
-    const t = e.target;
-    if (t.dataset.group) {
-      $view.querySelectorAll(`[data-in="${CSS.escape(t.dataset.group)}"]`).forEach((b) => (b.checked = t.checked));
-    }
-    state.categories = [...$view.querySelectorAll("[data-code]:checked")].map((b) => b.dataset.code);
-    markStale();
-    await setSetting("categories", state.categories);
-    renderSettings();
-  };
 }
 
 /* ---------- routing ---------- */
 async function render() {
   $view.onchange = null;
+  document.body.classList.toggle("onboarding", state.tab === "onboarding");  // hides nav + header icons
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
   updateStatus();
   if (state.tab === "latest" && state.latestView === "list") {
@@ -415,7 +498,9 @@ async function render() {
       d.stale = false;
     }
     renderDeck();
-  } else if (state.tab === "library") await renderLibrary();
+  } else if (state.tab === "onboarding") await renderOnboarding();
+  else if (state.tab === "intro") renderIntro();
+  else if (state.tab === "library") await renderLibrary();
   else await renderSettings();
 }
 
@@ -434,11 +519,8 @@ document.addEventListener("keydown", (e) => {
   state.ratedIds = await getRatedIds();
   state.model = await getSetting(`model:${ENCODER}`, null);
   state.latestView = await getSetting("latestView", "cards");
-  // first run: no categories chosen yet -> open settings (user can leave empty = everything)
-  if (!(await getSetting("onboarded", false))) {
-    state.tab = "settings";
-    await setSetting("onboarded", true);
-  }
+  // first run: welcome -> choose topics -> ready (shown once; flag is set when topics are confirmed)
+  if (!(await getSetting("onboarded", false))) state.tab = "onboarding";
   state.latestDate = await state.source.latestDate().catch(() => null);
   render();
   trainSoon();  // pick up any changes in labels since the last session (e.g. ignore now counts as 0)

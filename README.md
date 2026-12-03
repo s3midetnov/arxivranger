@@ -24,6 +24,8 @@ Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt`
   (right = like, left = dislike, up = super like, down = ignore). Currently uniform random; no badge, to avoid
   anchoring the labels. The selection lives in `app/js/strategy.js` (`selectForTraining`, with a Thompson-sampling
   TODO); the latest-batch ordering is `rankLatest` in the same file.
+- **First run**: Welcome (what the app does) → Choose topics → All set (buttons to Latest batch / Rate papers).
+  Shown once; Settings has "Show introduction" to re-read the explanation.
 - ☰ Library and ⚙ Settings (categories + taste model) are in the header.
 - `pipeline/export_app.py` writes the last 3 batches + vectors to `app/data/` (run by the daily workflow).
 

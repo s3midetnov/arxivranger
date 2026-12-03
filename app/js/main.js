@@ -1,4 +1,4 @@
-import { getSetting, setSetting, rateArticle, unrateArticle, getRated, getRatedIds } from "./db.js";
+import { getSetting, setSetting, rateArticle, unrateArticle, getRated } from "./db.js";
 import { BatchSource, matches } from "./source.js";
 import { rankLatest, selectForTraining } from "./strategy.js";
 import { ENCODER } from "./config.js";
@@ -22,8 +22,8 @@ const state = {
   onbStep: 0,            // onboarding slide: 0 welcome, 1 topics, 2 ready
   latestView: "cards",   // cards (tinder) | list (browse); persisted
   categories: [],        // user setting: selected category codes, e.g. "cs.LG"
-  ratedIds: new Set(),
-  tab: "latest",     // latest | rate | library | settings | intro | onboarding
+  ratings: new Map(),    // id -> rating, for every rated paper
+  tab: "latest",         // latest | explore | library | settings | intro | onboarding
   libFilter: "all",
   error: null,
   model: null,           // {encoder, w, b, n, pos, neg, trained_at}: p(like) = sigmoid(w·x + b)
@@ -31,6 +31,7 @@ const state = {
 
 const $view = document.getElementById("view");
 const $status = document.getElementById("status");
+const $back = document.getElementById("back-btn");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /* ---------- taste model (per-user logistic regression) ---------- */
@@ -82,40 +83,48 @@ async function retrain() {
   if (id !== trainSeq) return;  // superseded by a newer training run
   state.model = { encoder: ENCODER, w: res.w, b: res.b, n: rows.length, pos, neg, trained_at: new Date().toISOString() };
   await setSetting(`model:${ENCODER}`, state.model);
-  const L = decks.latest;  // re-rank what is left of the latest batch; the two visible cards stay
-  if (!L.stale && L.queue.length > 3) L.queue = [...L.queue.slice(0, 2), ...rankLatest(L.queue.slice(2), score)];
   updateStatus();
 }
 
-/* ---------- decks (swipe queues) ---------- */
-// latest: whole newest batch, ordered by the model.  rate: random-ish papers from recent batches, to train.
-const decks = {
-  latest: { queue: [], last: null, stale: true },
-  rate: { queue: [], last: null, stale: true },
-};
-const markStale = () => Object.values(decks).forEach((d) => (d.stale = true));
+/* ---------- decks ---------- */
+// explore: a queue drawn by strategy.js to train the model; every swipe is stored, the corner button undoes the last one.
+// latest: a ring over the whole newest batch (user's categories), ordered by the model. Cards are never removed:
+//   like / dislike / super like store a rating and move on, ignore only moves on (nothing stored: as if the card
+//   was never seen), the corner button steps back one card. After a full cycle the ring is re-ordered with the
+//   current model.
+const decks = { explore: { queue: [], last: null, stale: true } };
+const ring = { papers: [], i: 0, stale: true };
+const markStale = () => { decks.explore.stale = true; ring.stale = true; };
 
-async function loadLatestDeck() {
+async function loadRing() {
   try {
     const { date, papers } = await state.source.latest();
     state.latestDate = date;
     const wanted = new Set(state.categories);
-    decks.latest.queue = rankLatest(papers.filter((p) => !state.ratedIds.has(p.id) && matches(p, wanted)), score);
+    ring.papers = rankLatest(papers.filter((p) => matches(p, wanted)), score);
+    ring.i = 0;
     state.error = null;
   } catch (e) {
     state.error = e.message;
   }
 }
 
-/* ---------- training queue ---------- */
+function ringStep(delta) {
+  const n = ring.papers.length;
+  if (!n) return;
+  ring.i = (ring.i + delta + n) % n;
+  if (delta > 0 && ring.i === 0 && n > 1) ring.papers = rankLatest(ring.papers, score);  // new cycle, updated model
+}
+
+/* ---------- explore queue ---------- */
 let refilling = null;
 function refill() {
-  if (decks.rate.queue.length >= QUEUE_LOW) return Promise.resolve();
+  if (decks.explore.queue.length >= QUEUE_LOW) return Promise.resolve();
   refilling ??= (async () => {
     try {
-      const exclude = new Set([...state.ratedIds, ...decks.rate.queue.map((a) => a.id)]);
+      const exclude = new Set([...state.ratings.keys(), ...decks.explore.queue.map((a) => a.id)]);
       const pool = await state.source.candidates({ categories: state.categories, exclude });
-      const q = decks.rate.queue;
+      const q = decks.explore.queue;
       q.push(...selectForTraining(pool, { count: QUEUE_TARGET - q.length, model: state.model }));
       state.error = null;
     } catch (e) {
@@ -128,49 +137,75 @@ function refill() {
 }
 
 /* ---------- decisions ---------- */
+async function saveRating(article, dir) {
+  state.ratings.set(article.id, dir);
+  decks.explore.queue = decks.explore.queue.filter((a) => a.id !== article.id);
+  await rateArticle(toRecord(article), dir);
+  trainSoon();
+}
+
 let busy = false;
 function decide(dir) {
-  const deck = decks[state.tab];
-  const article = deck?.queue[0];
+  const latest = state.tab === "latest";
+  const article = latest ? ring.papers[ring.i] : decks.explore.queue[0];
   const card = document.querySelector(".card.top");
   if (!article || !card || busy) return;
   busy = true;
   const rect = new DOMMatrixReadOnly(getComputedStyle(card).transform);
   fling(card, dir, rect.m41, rect.m42, async () => {
-    state.ratedIds.add(article.id);
-    for (const d of Object.values(decks)) d.queue = d.queue.filter((a) => a.id !== article.id);  // gone from both decks
-    deck.last = article;
-    await rateArticle(toRecord(article), dir);
-    trainSoon();
-    if (state.tab === "rate") await refill();  // don't pull the older batches while only using Latest
+    if (latest) {
+      if (dir !== "ignore") await saveRating(article, dir);  // ignore in Latest: nothing stored, just the next card
+      ringStep(1);
+    } else {
+      decks.explore.queue.shift();
+      decks.explore.last = article;
+      await saveRating(article, dir);
+      await refill();
+    }
     busy = false;
     render();
   });
 }
 
-async function undo() {
-  const deck = decks[state.tab];
-  if (!deck?.last || busy) return;
-  const a = deck.last;
-  deck.last = null;
+// corner button: Latest = previous card in the ring; Explore = undo the last rating (one level)
+async function stepBack() {
+  if (busy) return;
+  if (state.tab === "latest") { ringStep(-1); return render(); }
+  const d = decks.explore;
+  if (!d.last) return;
+  const a = d.last;
+  d.last = null;
   await unrateArticle(a.id);
-  state.ratedIds.delete(a.id);
-  deck.queue.unshift(a);
-  Object.values(decks).forEach((d) => d !== deck && (d.stale = true));
+  state.ratings.delete(a.id);
+  d.queue.unshift(a);
   trainSoon();
   render();
+}
+$back.onclick = stepBack;
+
+const ICON_UNDO = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`;
+const ICON_PREV = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
+
+function showBack() {
+  const latest = state.tab === "latest";
+  $back.hidden = false;
+  $back.innerHTML = latest ? ICON_PREV : ICON_UNDO;
+  $back.title = latest ? "Previous card" : "Undo last rating";
+  $back.disabled = latest ? ring.papers.length < 2 : !decks.explore.last;
 }
 
 /* ---------- views ---------- */
 function updateStatus() {
   const b = state.latestDate ? `batch ${state.latestDate} · ` : "";
-  $status.textContent = `${b}${state.ratedIds.size} rated${state.model ? " · model on" : ""}`;
+  $status.textContent = `${b}${state.ratings.size} rated${state.model ? " · model on" : ""}`;
 }
 
-function cardHtml(a, top, showScore) {
+function cardHtml(a, top, isLatest) {
   const date = (a.published || "").slice(0, 10);
-  const p = showScore ? score(a) : null;
-  const match = p == null ? "" : ` · <span class="match">≈${Math.round(p * 100)}% like</span>`;
+  const p = isLatest ? score(a) : null;  // no score in Explore: avoid anchoring the labels
+  const r = isLatest ? state.ratings.get(a.id) : null;
+  const match = (p == null ? "" : ` · <span class="match">≈${Math.round(p * 100)}% like</span>`) +
+    (r ? ` · <span class="badge">✓ ${esc(LABEL[r])}</span>` : "");
   return `<article class="card ${top ? "top" : "behind"}" data-id="${esc(a.id)}">
     <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore">IGNORE</span>
     <div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}${match}</div>
@@ -208,36 +243,35 @@ function bindViewBar() {
 }
 
 function renderDeck() {
-  const deck = decks[state.tab];
-  const queue = deck.queue;
+  const latest = state.tab === "latest";
+  const deck = decks.explore;
   if (state.error) {
     $view.innerHTML = `<div class="empty">Could not load articles.<br><small>${esc(state.error)}</small><br><button id="retry">Retry</button></div>`;
-    document.getElementById("retry").onclick = () => { deck.stale = true; render(); };
+    document.getElementById("retry").onclick = () => { (latest ? ring : deck).stale = true; render(); };
     return;
   }
-  const bar = state.tab === "latest" ? viewBar() : "";
-  if (!queue.length) {
-    $view.innerHTML = bar + (state.tab === "latest"
-      ? `<div class="empty">You have been through the whole latest batch for your categories. 🎉<br><small>Come back after the next batch, or change categories in ⚙ Settings.</small></div>`
-      : `<div class="empty">No unrated articles left in the recent batches for your categories.<br><small>Change categories in ⚙ Settings, or come back after the next batch.</small></div>`);
+  const bar = latest ? viewBar() : "";
+  const n = ring.papers.length;
+  const [top, next] = latest ? [ring.papers[ring.i], n > 1 ? ring.papers[(ring.i + 1) % n] : null] : deck.queue;
+  showBack();
+  if (!top) {
+    $view.innerHTML = bar + (latest
+      ? `<div class="empty">No papers in the latest batch for your topics.<br><small>Change topics in ⚙ Settings, or come back after the next batch.</small></div>`
+      : `<div class="empty">No unrated papers left in the recent batches for your topics.<br><small>Change topics in ⚙ Settings, or come back after the next batch.</small></div>`);
     bindViewBar();
     return;
   }
-  const [top, next] = queue;
-  const showScore = state.tab === "latest";  // not in the training window: avoid anchoring the labels
   $view.innerHTML = `${bar}
-    <div class="deck">${next ? cardHtml(next, false, showScore) : ""}${cardHtml(top, true, showScore)}</div>
+    <div class="deck">${next ? cardHtml(next, false, latest) : ""}${cardHtml(top, true, latest)}</div>
     <div class="actions">
-      <button id="undo" title="Undo" ${deck.last ? "" : "disabled"}>↺</button>
       <button id="b-dislike" class="dislike" title="Dislike (←)">✕</button>
       <button id="b-ignore" class="ignore" title="Ignore (↓)">⊘</button>
       <button id="b-super" class="superlike" title="Super like (↑)">★</button>
       <button id="b-like" class="like" title="Like (→)">♥</button>
     </div>
-    <div class="left">${state.tab === "latest" ? `${queue.length} left in this batch` : ""}</div>`;
+    <div class="left">${latest ? `card ${ring.i + 1} of ${n}` : ""}</div>`;
   bindViewBar();
   attachSwipe($view.querySelector(".card.top"), { onDecision: decide, onTap: () => showSheet(top) });
-  $view.querySelector("#undo").onclick = undo;
   $view.querySelector("#b-dislike").onclick = () => decide("dislike");
   $view.querySelector("#b-ignore").onclick = () => decide("ignore");
   $view.querySelector("#b-super").onclick = () => decide("superlike");
@@ -245,7 +279,7 @@ function renderDeck() {
 }
 
 /* Latest batch, browse mode: the same model ranking as the deck, but nothing is obligatory. */
-const RATE_BTNS = [["like", "♥", "Like"], ["superlike", "★", "Super like"], ["dislike", "✕", "Dislike"], ["ignore", "⊘", "Ignore"]];
+const RATE_BTNS = [["like", "♥", "Like"], ["superlike", "★", "Super like"], ["dislike", "✕", "Dislike"]];
 
 async function renderLatestList() {
   let batch;
@@ -260,7 +294,7 @@ async function renderLatestList() {
   state.latestDate = batch.date;
   updateStatus();
   const wanted = new Set(state.categories);
-  const ratings = new Map((await getRated()).map((r) => [r.id, r.rating]));
+  const ratings = state.ratings;
   // order is fixed when the list is opened: it must not jump around while you read
   const ordered = rankLatest(batch.papers.filter((p) => matches(p, wanted)), score);
   const byId = new Map(ordered.map((p) => [p.id, p]));
@@ -302,14 +336,11 @@ async function renderLatestList() {
     if (ratings.get(p.id) === r) {  // tapping the active rating again removes it
       await unrateArticle(p.id);
       ratings.delete(p.id);
-      state.ratedIds.delete(p.id);
     } else {
       await rateArticle(toRecord(p), r);
       ratings.set(p.id, r);
-      state.ratedIds.add(p.id);
-      for (const d of Object.values(decks)) d.queue = d.queue.filter((a) => a.id !== p.id);
+      decks.explore.queue = decks.explore.queue.filter((a) => a.id !== p.id);
     }
-    decks.latest.stale = true;
     const cur = ratings.get(p.id);
     el.classList.toggle("rated", !!cur);
     const badge = el.querySelector(".rbadge");
@@ -344,9 +375,9 @@ async function renderLibrary() {
   $view.querySelectorAll(".item [data-rate]").forEach((b) => (b.onclick = async () => {
     const id = b.closest(".item").dataset.id;
     const art = all.find((a) => a.id === id);
-    if (b.dataset.rate === "none") { await unrateArticle(id); state.ratedIds.delete(id); }
-    else await rateArticle(art, b.dataset.rate);
-    markStale();
+    if (b.dataset.rate === "none") { await unrateArticle(id); state.ratings.delete(id); }
+    else { await rateArticle(art, b.dataset.rate); state.ratings.set(id, b.dataset.rate); }
+    decks.explore.stale = true;
     trainSoon();
     renderLibrary();
     updateStatus();
@@ -399,10 +430,11 @@ const introHtml = () => `
   <p>ArxivRanger helps you keep up with new arXiv papers. Every weekday arXiv announces a fresh batch of
   thousands of papers; the app learns what <b>you</b> like and puts the best matches first.</p>
   <ul class="intro">
-    <li><b>Rate papers</b>: swipe through recent papers to teach the app your taste.<br>
+    <li><b>Explore</b>: swipe through recent papers to teach the app your taste.<br>
       <span class="keys">→ ♥ like &nbsp; ← ✕ dislike &nbsp; ↑ ★ super like &nbsp; ↓ ⊘ ignore</span></li>
-    <li><b>Latest batch</b>: the newest papers from your topics, best predicted matches first. Swipe through them
-      or browse them as a list; rating there is optional.</li>
+    <li><b>Latest</b>: the newest batch from your topics, best predicted matches first, in an endless loop.
+      Like and dislike teach the app; ignore just skips the card. The arrow at the top left goes back one card.
+      You can also browse the batch as a list; rating there is optional.</li>
   </ul>
   <p class="note">Everything runs on your device: your ratings and the taste model are stored only in this browser
   and are never sent anywhere.</p>`;
@@ -440,8 +472,8 @@ async function renderOnboarding() {
       You can change them any time in ⚙ Settings, and re-read the introduction there too.</p>
       <p>The more you swipe, the better the ranking gets. Where do you want to start?</p>
       <div class="two">
-        <button class="primary" data-go="rate">Rate papers<small>Train the app with a few swipes (recommended first)</small></button>
-        <button class="primary alt" data-go="latest">Latest batch<small>Today's papers (random order until the app knows your taste)</small></button>
+        <button class="primary" data-go="explore">Explore<small>Train the app with a few swipes (recommended first)</small></button>
+        <button class="primary alt" data-go="latest">Latest<small>Today's papers (random order until the app knows your taste)</small></button>
       </div><button class="link" id="onb-back">← Back</button></div>`;
     onboardingNav(step, 1);
     $view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; render(); }));
@@ -461,8 +493,8 @@ async function renderSettings() {
   const modelHtml = !state.source.encoder
     ? `No "${esc(ENCODER)}" vectors for the current batch, so ranking is off.`
     : m
-      ? `Trained on ${m.n} ratings (${m.pos} likes, ${m.neg} dislikes/ignores). The Latest batch tab is ranked by predicted like probability.`
-      : `Needs ≥${MIN_LABELED} rated papers with ≥${MIN_PER_CLASS} likes and ≥${MIN_PER_CLASS} dislikes/ignores (now ${lab.rows.length}: ${lab.pos} likes, ${lab.neg} dislikes/ignores). Until then the Latest batch tab is in random order.`;
+      ? `Trained on ${m.n} ratings (${m.pos} likes, ${m.neg} dislikes/ignores). Latest is ranked by predicted like probability.`
+      : `Needs ≥${MIN_LABELED} rated papers with ≥${MIN_PER_CLASS} likes and ≥${MIN_PER_CLASS} dislikes/ignores (now ${lab.rows.length}: ${lab.pos} likes, ${lab.neg} dislikes/ignores). Until then Latest is in random order.`;
   $view.innerHTML = `<div class="page">
     <button id="show-intro" class="link">ⓘ Show introduction</button>
     <p class="note">Pick the topics you care about. Nothing selected = everything.</p>
@@ -483,19 +515,20 @@ async function renderSettings() {
 /* ---------- routing ---------- */
 async function render() {
   $view.onchange = null;
+  $back.hidden = true;  // shown by renderDeck on the two swipe tabs
   document.body.classList.toggle("onboarding", state.tab === "onboarding");  // hides nav + header icons
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
   updateStatus();
   if (state.tab === "latest" && state.latestView === "list") {
     $view.innerHTML = `<div class="empty">Loading…</div>`;
     await renderLatestList();
-  } else if (state.tab === "latest" || state.tab === "rate") {
-    const d = decks[state.tab];
-    if (d.stale || (state.tab === "rate" && !d.queue.length)) {
+  } else if (state.tab === "latest" || state.tab === "explore") {
+    const latest = state.tab === "latest", d = decks.explore;
+    if (latest ? ring.stale : d.stale || !d.queue.length) {
       $view.innerHTML = `<div class="empty">Loading…</div>`;
-      if (state.tab === "latest") await loadLatestDeck();
+      if (latest) await loadRing();
       else { d.queue = []; await refill(); }
-      d.stale = false;
+      (latest ? ring : d).stale = false;
     }
     renderDeck();
   } else if (state.tab === "onboarding") await renderOnboarding();
@@ -509,14 +542,14 @@ document.addEventListener("click", (e) => {
   if (t) { state.tab = t.dataset.tab; render(); }
 });
 document.addEventListener("keydown", (e) => {
-  if (!decks[state.tab] || (state.tab === "latest" && state.latestView === "list") || document.querySelector(".sheet-bg")) return;
+  if (!["latest", "explore"].includes(state.tab) || (state.tab === "latest" && state.latestView === "list") || document.querySelector(".sheet-bg")) return;
   const dir = { ArrowRight: "like", ArrowLeft: "dislike", ArrowUp: "superlike", ArrowDown: "ignore" }[e.key];
   if (dir) { e.preventDefault(); decide(dir); }
 });
 
 (async function init() {
   state.categories = await getSetting("categories", []);
-  state.ratedIds = await getRatedIds();
+  state.ratings = new Map((await getRated()).map((r) => [r.id, r.rating]));
   state.model = await getSetting(`model:${ENCODER}`, null);
   state.latestView = await getSetting("latestView", "cards");
   // first run: welcome -> choose topics -> ready (shown once; flag is set when topics are confirmed)

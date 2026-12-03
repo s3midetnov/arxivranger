@@ -16,17 +16,20 @@ Encoders are plugins: add one line to `pipeline/encoders/registry.py` (default: 
 Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt` (inside a venv).
 
 ## App (windows)
-- **Latest batch** (left button): swipe deck of the newest batch within the user's categories, best predicted
-  like-probability first (stable random order until the model is trained). Shows a "≈NN% like" badge.
-  A **Cards | List** toggle switches to a browse list (same order, expandable abstracts, optional inline rating
-  buttons; rated papers stay in place, dimmed). The choice is remembered.
-- **Rate papers** (right button): swipe deck drawn from the last 3 batches to train the model
-  (right = like, left = dislike, up = super like, down = ignore). Currently uniform random; no badge, to avoid
-  anchoring the labels. The selection lives in `app/js/strategy.js` (`selectForTraining`, with a Thompson-sampling
-  TODO); the latest-batch ordering is `rankLatest` in the same file.
-- **First run**: Welcome (what the app does) → Choose topics → All set (buttons to Latest batch / Rate papers).
-  Shown once; Settings has "Show introduction" to re-read the explanation.
-- ☰ Library and ⚙ Settings (categories + taste model) are in the header.
+Same card UI in both windows (right = like, left = dislike, up = super like, down = ignore), different behaviour.
+The button at the top left is Undo in Explore and "previous card" in Latest.
+- **Latest**: a cyclic deck over the whole newest batch within the user's topics, best predicted like-probability
+  first (stable random order until the model is trained; re-ordered with the current model after each full cycle).
+  Like / dislike / super like store a rating (they train the model) and show the next card; **ignore stores nothing**
+  (as if the card was not seen) and shows the next card. The top-left button shows the previous card, `(i-1) mod n`.
+  Cards stay in the ring; an already-rated card shows "✓ Like" etc. and can be re-rated. A **Cards | List** toggle
+  switches to a browse list (same order, expandable abstracts, optional inline rating buttons).
+- **Explore**: swipe deck drawn from the last 3 batches to train the model; every swipe is stored (ignore = soft
+  label 0.25); the top-left button undoes the last swipe (one level). No match badge, to avoid anchoring labels.
+  Selection lives in `app/js/strategy.js` (`selectForTraining`, with a Thompson-sampling TODO; `rankLatest` orders Latest).
+- **First run**: Welcome (what the app does) → Choose topics → All set (buttons to Latest / Explore). Shown once;
+  Settings has "Show introduction".
+- ☰ Library and ⚙ Settings (topics + taste model) are in the header.
 - `pipeline/export_app.py` writes the last 3 batches + vectors to `app/data/` (run by the daily workflow).
 
 ## Taste model (app)

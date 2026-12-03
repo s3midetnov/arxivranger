@@ -85,3 +85,6 @@ button.link { border: 0; background: none; color: var(--accent); font-size: 14px
 .onb-footer { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); margin-top: 8px; }
 .onb-footer .primary { width: auto; margin: 0; padding: 10px 20px; }
 #onb-count { color: var(--muted); font-size: 13px; }
+
+.back { border: 0; background: none; color: var(--accent); padding: 4px 6px 0 0; cursor: pointer; align-self: center; line-height: 0; }
+.back:disabled { opacity: .3; cursor: default; }

@@ -34,6 +34,21 @@ document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.prev
 document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && ["+", "=", "-", "0"].includes(e.key)) e.preventDefault(); });
 
+// LaTeX in titles/abstracts ($...$, $$...$$, \(...\), \[...\]) is rendered with KaTeX (vendored in vendor/katex).
+// Broken or unsupported TeX stays visible as plain grey text instead of throwing.
+const MATH = {
+  delimiters: [
+    { left: "$$", right: "$$", display: true }, { left: "\\[", right: "\\]", display: true },
+    { left: "\\(", right: "\\)", display: false }, { left: "$", right: "$", display: false },
+  ],
+  throwOnError: false, errorColor: "#94a3b8", strict: "ignore",
+};
+function math(el) {
+  if (el && typeof window.renderMathInElement === "function") {
+    try { window.renderMathInElement(el, MATH); } catch { /* leave the raw text */ }
+  }
+}
+
 const $view = document.getElementById("view");
 const $status = document.getElementById("status");
 const $back = document.getElementById("back-btn");
@@ -234,6 +249,7 @@ function showSheet(a) {
     <button class="close">Close</button></div>`;
   el.addEventListener("click", (e) => { if (e.target === el || e.target.classList.contains("close")) el.remove(); });
   document.body.append(el);
+  math(el);
 }
 
 function renderDeck() {
@@ -264,6 +280,7 @@ function renderDeck() {
       <button id="b-like" class="like" title="Like (→)">♥</button>
     </div>
     <div class="left">${latest ? `card ${ring.i + 1} of ${n}` : ""}</div>`;
+  math($view.querySelector(".deck"));
   attachSwipe($view.querySelector(".card.top"), { onDecision: decide, onTap: () => showSheet(top) });
   $view.querySelector("#b-dislike").onclick = () => decide("dislike");
   $view.querySelector("#b-ignore").onclick = () => decide("ignore");
@@ -285,6 +302,7 @@ async function renderLibrary() {
         <div class="rate">${["superlike", "like", "dislike", "ignore"].map((r) => `<button data-rate="${r}" class="${a.rating === r ? "active" : ""}">${LABEL[r]}</button>`).join("")}<button data-rate="none">Remove</button></div>
       </div>`).join("") || `<p class="empty">Nothing here yet.</p>`}
   </div>`;
+  math($view);
   $view.querySelectorAll("[data-filter]").forEach((b) => (b.onclick = () => { state.libFilter = b.dataset.filter; renderLibrary(); }));
   $view.querySelector("#export").onclick = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(all.map(({ embeddings, ...a }) => a), null, 2)], { type: "application/json" }));

@@ -81,3 +81,6 @@ button.link { border: 0; background: none; color: var(--accent); font-size: 14px
 .back:disabled { opacity: .3; cursor: default; }
 .stamp.ignore.next { color: var(--muted); }
 .actions .ignore.next { color: var(--muted); font-size: 22px; }
+.katex { font-size: 1.05em; }
+.katex-display { margin: .5em 0; overflow-x: auto; overflow-y: hidden; }
+.card .katex-display { overflow: hidden; }

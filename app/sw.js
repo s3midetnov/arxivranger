@@ -1,6 +1,7 @@
-const CACHE = "arxivranger-v12";
+const CACHE = "arxivranger-v13";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
-  "js/main.js", "js/db.js", "js/source.js", "js/taxonomy.js", "js/swipe.js", "js/config.js", "js/vectors.js", "js/lr.js", "js/train-worker.js", "js/strategy.js"];
+  "js/main.js", "js/db.js", "js/source.js", "js/taxonomy.js", "js/swipe.js", "js/config.js", "js/vectors.js", "js/lr.js", "js/train-worker.js", "js/strategy.js",
+  "vendor/katex/katex.min.css", "vendor/katex/katex.min.js", "vendor/katex/auto-render.min.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));

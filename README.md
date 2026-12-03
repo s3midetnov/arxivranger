@@ -37,3 +37,7 @@ Each user gets a logistic regression `p(like) = σ(w·x + b)` over the paper emb
 `app/js/config.js`). `w`, `b` live in IndexedDB; each rated paper stores its vector so the model can be retrained
 any time. Labels: like = 1, super like = 1 (weight 2), dislike = 0, ignore = 0.25 (soft label: mildly negative). Trains after ≥8 labelled papers
 (≥2 per class), in a Web Worker.
+
+## LaTeX
+Titles/abstracts are rendered with KaTeX (`app/vendor/katex`, vendored so it works offline): `$..$`, `$$..$$`,
+`\(..\)`, `\[..\]`. Unsupported TeX (mostly paper-specific macros such as `\calL`) stays visible as grey plain text.

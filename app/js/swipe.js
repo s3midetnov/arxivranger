@@ -56,6 +56,8 @@ export function attachSwipe(card, { onDecision, onTap }) {
 export function fling(card, dir, fromX = 0, fromY = 0, done) {
   const tx = dir === "like" ? 600 : dir === "dislike" ? -600 : fromX;
   const ty = dir === "superlike" ? -700 : dir === "ignore" ? 700 : fromY;
+  // the cards stacked behind slide forward while this one leaves, so the next paper is already in place
+  card.parentElement?.querySelectorAll(".card.behind").forEach((c) => c.classList.add("promote"));
   card.style.transition = "transform .25s ease-out, opacity .25s";
   card.style.transform = `translate(${tx}px, ${ty}px) rotate(${tx / 20}deg)`;
   card.style.opacity = 0;

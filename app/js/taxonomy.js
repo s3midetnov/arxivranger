@@ -14,20 +14,64 @@ const CS = {
   SD: "Sound", SE: "Software Engineering", SI: "Social and Information Networks", SY: "Systems and Control",
 };
 const names = (prefix, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${prefix}.${k}`, v]));
-const list = (prefix, codes) => Object.fromEntries(codes.split(" ").map((c) => [`${prefix}.${c}`, `${prefix}.${c}`]));
+
+const MATH = {
+  AC: "Commutative Algebra", AG: "Algebraic Geometry", AP: "Analysis of PDEs", AT: "Algebraic Topology",
+  CA: "Classical Analysis and ODEs", CO: "Combinatorics", CT: "Category Theory", CV: "Complex Variables",
+  DG: "Differential Geometry", DS: "Dynamical Systems", FA: "Functional Analysis", GM: "General Mathematics",
+  GN: "General Topology", GR: "Group Theory", GT: "Geometric Topology", HO: "History and Overview",
+  IT: "Information Theory", KT: "K-Theory and Homology", LO: "Logic", MG: "Metric Geometry",
+  MP: "Mathematical Physics", NA: "Numerical Analysis", NT: "Number Theory", OA: "Operator Algebras",
+  OC: "Optimization and Control", PR: "Probability", QA: "Quantum Algebra", RA: "Rings and Algebras",
+  RT: "Representation Theory", SG: "Symplectic Geometry", SP: "Spectral Theory", ST: "Statistics Theory",
+};
+const PHYSICS = {
+  "acc-ph": "Accelerator Physics", "ao-ph": "Atmospheric and Oceanic Physics", "app-ph": "Applied Physics",
+  "atm-clus": "Atomic and Molecular Clusters", "atom-ph": "Atomic Physics", "bio-ph": "Biological Physics",
+  "chem-ph": "Chemical Physics", "class-ph": "Classical Physics", "comp-ph": "Computational Physics",
+  "data-an": "Data Analysis, Statistics and Probability", "ed-ph": "Physics Education", "flu-dyn": "Fluid Dynamics",
+  "gen-ph": "General Physics", "geo-ph": "Geophysics", "hist-ph": "History and Philosophy of Physics",
+  "ins-det": "Instrumentation and Detectors", "med-ph": "Medical Physics", optics: "Optics",
+  "soc-ph": "Physics and Society", "space-ph": "Space Physics",
+};
+const ASTRO = {
+  CO: "Cosmology and Nongalactic Astrophysics", EP: "Earth and Planetary Astrophysics", GA: "Astrophysics of Galaxies",
+  HE: "High Energy Astrophysical Phenomena", IM: "Instrumentation and Methods for Astrophysics", SR: "Solar and Stellar Astrophysics",
+};
+const CONDMAT = {
+  "dis-nn": "Disordered Systems and Neural Networks", "mes-hall": "Mesoscale and Nanoscale Physics",
+  "mtrl-sci": "Materials Science", other: "Other Condensed Matter", "quant-gas": "Quantum Gases",
+  soft: "Soft Condensed Matter", "stat-mech": "Statistical Mechanics", "str-el": "Strongly Correlated Electrons",
+  "supr-con": "Superconductivity",
+};
+const NLIN = {
+  AO: "Adaptation and Self-Organizing Systems", CD: "Chaotic Dynamics", CG: "Cellular Automata and Lattice Gases",
+  PS: "Pattern Formation and Solitons", SI: "Exactly Solvable and Integrable Systems",
+};
+const QBIO = {
+  BM: "Biomolecules", CB: "Cell Behavior", GN: "Genomics", MN: "Molecular Networks", NC: "Neurons and Cognition",
+  OT: "Other Quantitative Biology", PE: "Populations and Evolution", QM: "Quantitative Methods",
+  SC: "Subcellular Processes", TO: "Tissues and Organs",
+};
+const QFIN = {
+  CP: "Computational Finance", EC: "Economics", GN: "General Finance", MF: "Mathematical Finance",
+  PM: "Portfolio Management", PR: "Pricing of Securities", RM: "Risk Management",
+  ST: "Statistical Finance", TR: "Trading and Market Microstructure",
+};
+const ECON = { EM: "Econometrics", GN: "General Economics", TH: "Theoretical Economics" };
 
 export const TAXONOMY = {
   cs: { title: "Computer Science", subs: names("cs", CS) },
   stat: { title: "Statistics", subs: names("stat", { AP: "Applications", CO: "Computation", ME: "Methodology", ML: "Machine Learning", OT: "Other", TH: "Statistics Theory" }) },
   eess: { title: "Electrical Engineering & Systems Science", subs: names("eess", { AS: "Audio and Speech", IV: "Image and Video Processing", SP: "Signal Processing", SY: "Systems and Control" }) },
-  math: { title: "Mathematics", subs: list("math", "AC AG AP AT CA CO CT CV DG DS FA GM GN GR GT HO IT KT LO MG MP NA NT OA OC PR QA RA RT SG SP ST") },
-  physics: { title: "Physics", subs: list("physics", "acc-ph ao-ph app-ph atm-clus atom-ph bio-ph chem-ph class-ph comp-ph data-an ed-ph flu-dyn gen-ph geo-ph hist-ph ins-det med-ph optics soc-ph space-ph") },
-  "astro-ph": { title: "Astrophysics", subs: list("astro-ph", "CO EP GA HE IM SR") },
-  "cond-mat": { title: "Condensed Matter", subs: list("cond-mat", "dis-nn mes-hall mtrl-sci other quant-gas soft stat-mech str-el supr-con") },
-  nlin: { title: "Nonlinear Sciences", subs: list("nlin", "AO CD CG PS SI") },
-  "q-bio": { title: "Quantitative Biology", subs: list("q-bio", "BM CB GN MN NC OT PE QM SC TO") },
-  "q-fin": { title: "Quantitative Finance", subs: list("q-fin", "CP EC GN MF PM PR RM ST TR") },
-  econ: { title: "Economics", subs: list("econ", "EM GN TH") },
+  math: { title: "Mathematics", subs: names("math", MATH) },
+  physics: { title: "Physics", subs: names("physics", PHYSICS) },
+  "astro-ph": { title: "Astrophysics", subs: names("astro-ph", ASTRO) },
+  "cond-mat": { title: "Condensed Matter", subs: names("cond-mat", CONDMAT) },
+  nlin: { title: "Nonlinear Sciences", subs: names("nlin", NLIN) },
+  "q-bio": { title: "Quantitative Biology", subs: names("q-bio", QBIO) },
+  "q-fin": { title: "Quantitative Finance", subs: names("q-fin", QFIN) },
+  econ: { title: "Economics", subs: names("econ", ECON) },
   // archives without subcategories
   "gr-qc": { title: "General Relativity & Quantum Cosmology", subs: { "gr-qc": "gr-qc" } },
   "hep-ex": { title: "High Energy Physics - Experiment", subs: { "hep-ex": "hep-ex" } },

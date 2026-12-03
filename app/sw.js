@@ -1,4 +1,4 @@
-const CACHE = "arxivranger-v1";
+const CACHE = "arxivranger-v2";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "js/main.js", "js/db.js", "js/source.js", "js/taxonomy.js", "js/swipe.js"];
 

@@ -3,9 +3,19 @@
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; overscroll-behavior: none; }
-header { display: flex; justify-content: space-between; align-items: baseline; padding: calc(10px + env(safe-area-inset-top)) 16px 6px; }
+header { display: flex; gap: 10px; align-items: baseline; padding: calc(10px + env(safe-area-inset-top)) 16px 6px; }
 h1 { font-size: 18px; margin: 0; }
-#status { color: var(--muted); font-size: 13px; }
+#status { color: var(--muted); font-size: 13px; flex: 1; }
+.icons button { border: 0; background: none; font-size: 20px; padding: 2px 8px; color: var(--muted); cursor: pointer; }
+.icons button.active { color: var(--accent); }
+.feed details { background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.feed summary { cursor: pointer; list-style: none; }
+.feed summary::-webkit-details-marker { display: none; }
+.feed .t { font-weight: 600; }
+.feed .body { margin-top: 8px; font-size: 14px; }
+.feed a { color: var(--accent); }
+.feed .badge { font-size: 12px; background: var(--bg); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+.more { display: block; margin: 12px auto; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 16px; cursor: pointer; }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 nav { display: flex; border-top: 1px solid var(--line); background: var(--card); padding-bottom: env(safe-area-inset-bottom); }
 nav button { flex: 1; padding: 14px 0; border: 0; background: none; color: var(--muted); font: inherit; }

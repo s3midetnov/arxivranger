@@ -17,7 +17,6 @@ Stdlib only.
 """
 import argparse
 import csv
-import json
 import sys
 import time
 import urllib.error
@@ -165,28 +164,12 @@ def save(rows: list[dict], out_dir: Path) -> None:
         print(f"{path}: +{len(existing) - before} new, {len(existing)} total")
 
 
-def write_app_json(rows: list[dict], path: Path, day: date) -> None:
-    """Lightweight batch dump consumed by the app/ PWA (no embeddings)."""
-    papers = [{
-        "id": r["id"], "title": r["title"], "abstract": r["abstract"],
-        "link": r["link"], "pdf_link": r["pdf_link"],
-        "primary_category": r["primary_category"],
-        "categories": r["categories"].split(),
-        "published": r["published"], "authors": r["authors"],
-    } for r in rows]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"announced": day.isoformat(), "papers": papers},
-                               ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"{path}: {len(papers)} papers")
-
-
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--date", type=date.fromisoformat, help="listing date of one batch, YYYY-MM-DD")
     p.add_argument("--start", type=date.fromisoformat, help="range start, YYYY-MM-DD")
     p.add_argument("--end", type=date.fromisoformat, help="range end inclusive (default: start)")
     p.add_argument("--out-dir", type=Path, default=Path("data"))
-    p.add_argument("--app-json", type=Path, help="also write the last fetched batch as JSON for the app")
     a = p.parse_args()
 
     if a.start:
@@ -201,10 +184,7 @@ def main() -> None:
     day = start
     while day <= end:
         if day.weekday() < 5:
-            rows = fetch_day(day)
-            save(rows, a.out_dir)  # write per batch: backfill survives interruption
-            if a.app_json:
-                write_app_json(rows, a.app_json, day)
+            save(fetch_day(day), a.out_dir)  # write per batch: backfill survives interruption
             time.sleep(DELAY)
         day += timedelta(days=1)
 

@@ -12,12 +12,14 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header><h1>ArxivRanger</h1><span id="status"></span></header>
+  <header>
+    <h1>ArxivRanger</h1><span id="status"></span>
+    <span class="icons"><button data-tab="library" title="Library">☰</button><button data-tab="settings" title="Settings">⚙</button></span>
+  </header>
   <main id="view"></main>
   <nav>
-    <button data-tab="swipe" class="active">Swipe</button>
-    <button data-tab="library">Library</button>
-    <button data-tab="settings">Settings</button>
+    <button data-tab="latest" class="active">Latest batch</button>
+    <button data-tab="rate">Rate papers</button>
   </nav>
   <script type="module" src="js/main.js"></script>
 </body>

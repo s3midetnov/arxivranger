@@ -49,7 +49,6 @@ jobs:
           [ -n "${{ inputs.date }}" ]  && ARGS="$ARGS --date ${{ inputs.date }}"
           [ -n "${{ inputs.start }}" ] && ARGS="$ARGS --start ${{ inputs.start }}"
           [ -n "${{ inputs.end }}" ]   && ARGS="$ARGS --end ${{ inputs.end }}"
-          [ -z "$ARGS" ] && ARGS="--app-json app/data/latest.json"
           python3 pipeline/fetch_arxiv.py $ARGS
 
       - name: Cache model weights
@@ -73,9 +72,11 @@ jobs:
           EMBED_ENCODERS: ${{ inputs.encoders }}
         run: python3 pipeline/embed.py
 
-      - name: Export vectors for the app
-        if: ${{ !inputs.skip_embed && !cancelled() }}
-        run: python3 pipeline/export_app.py
+      - name: Export recent batches for the app
+        if: ${{ !cancelled() }}
+        run: |
+          pip install numpy
+          python3 pipeline/export_app.py
 
       - name: Commit data
         if: ${{ !cancelled() }}

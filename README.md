@@ -15,9 +15,17 @@ Encoders are plugins: add one line to `pipeline/encoders/registry.py` (default: 
 `python3 pipeline/embed.py --encoder <name>` or pass `encoders` to the workflow. Encoders never overwrite each other.
 Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt` (inside a venv).
 
+## App (windows)
+- **Latest batch** (left button): the newest batch, filtered by the user's categories, ranked by the taste model
+  (stable random order until the model is trained).
+- **Rate papers** (right button): swipe cards drawn at random from the last 3 batches
+  (right = like, left = dislike, up = super like, down = ignore). Random on purpose: ranking the training queue
+  by the model would bias the labels towards what it already likes.
+- ☰ Library and ⚙ Settings (categories + taste model) are in the header.
+- `pipeline/export_app.py` writes the last 3 batches + vectors to `app/data/` (run by the daily workflow).
+
 ## Taste model (app)
 Each user gets a logistic regression `p(like) = σ(w·x + b)` over the paper embedding `x` (encoder set in
-`app/js/config.js`; vectors exported by `pipeline/export_app.py`). `w`, `b` live in IndexedDB; each rated
-paper stores its vector so the model can be retrained at any time. Swipes: right = like, left = dislike,
-up = super like (label 1, weight 2), down = ignore (stored, never shown again, not used for training).
-After ≥8 labelled papers (≥2 per class) the queue is ranked by predicted probability with ~20% random exploration.
+`app/js/config.js`). `w`, `b` live in IndexedDB; each rated paper stores its vector so the model can be retrained
+any time. Labels: like = 1, super like = 1 (weight 2), dislike = 0, ignore = 0. Trains after ≥8 labelled papers
+(≥2 per class), in a Web Worker.

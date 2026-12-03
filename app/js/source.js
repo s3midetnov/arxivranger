@@ -1,11 +1,8 @@
-// Article source. Swap this out later (e.g. server API): any object with
-// `next({count, categories, exclude, score}) -> Promise<Article[]>` and `knownCategories()` works.
-// Articles carry `vec` (Float32Array, L2-normalised) when embeddings are available.
+// Article source over the exported batches (data/manifest.json, written by pipeline/export_app.py).
+// Swap this out later (e.g. server API). Articles carry `vec` (Float32Array, L2-normalised) when
+// embeddings for ENCODER exist, and `batch` (listing date).
 import { ENCODER } from "./config.js";
 import { f16ToF32 } from "./vectors.js";
-
-const LATEST_URL = "data/latest.json";
-const MANIFEST_URL = "data/embeddings.json";
 
 function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -14,64 +11,76 @@ function shuffle(a) {
   }
   return a;
 }
-const sample = (arr, n) => shuffle(arr.slice()).slice(0, n);
 
-/**
- * Order articles by score (desc) but mix in ~`explore` fraction of random picks at random
- * positions, so the model keeps seeing things it would not have chosen. Unscored items count as random.
- */
-export function rankWithExploration(items, score, explore = 0.2, count = items.length) {
-  const scored = items.map((a) => [score(a), a]);
-  const ranked = scored.filter(([s]) => s != null).sort((a, b) => b[0] - a[0]).map(([, a]) => a);
-  const nExplore = Math.ceil(count * explore);
-  const top = ranked.slice(0, Math.max(0, count - nExplore));
-  const topSet = new Set(top);
-  const rest = shuffle(items.filter((a) => !topSet.has(a))).slice(0, Math.max(0, count - top.length));
-  for (const a of rest) top.splice(Math.floor(Math.random() * (top.length + 1)), 0, a);
-  return top;
-}
+const matches = (p, wanted) => wanted.size === 0 || p.categories.some((c) => wanted.has(c));
 
-export class LatestBatchSource {
-  papers = null;
-  announced = null;
-  encoder = null;   // encoder whose vectors were loaded (null = none)
+export class BatchSource {
+  manifest = null;
+  batches = new Map();  // date -> Promise<papers[]>
+  encoder = null;       // set once vectors for ENCODER were loaded
 
-  async load() {
-    if (this.papers) return;
-    const res = await fetch(LATEST_URL, { cache: "no-cache" });
-    if (!res.ok) throw new Error(`cannot load ${LATEST_URL}: ${res.status}`);
-    const data = await res.json();
-    this.papers = data.papers;
-    this.announced = data.announced;
-    await this.#loadVectors().catch(() => {});  // vectors are optional
-  }
-
-  async #loadVectors() {
-    const m = await (await fetch(MANIFEST_URL, { cache: "no-cache" })).json();
-    const info = m.encoders?.[ENCODER];
-    if (!info || m.announced !== this.announced) return;
-    const buf = await (await fetch(`data/${info.file}`, { cache: "no-cache" })).arrayBuffer();
-    const all = f16ToF32(new Uint16Array(buf));
-    if (all.length !== this.papers.length * info.dim) return;
-    this.papers.forEach((p, i) => {
-      const v = all.subarray(i * info.dim, (i + 1) * info.dim);
-      if (v.some((x) => x !== 0)) p.vec = v;
+  async #manifest() {
+    this.manifest ??= fetch("data/manifest.json", { cache: "no-cache" }).then((r) => {
+      if (!r.ok) throw new Error(`cannot load data/manifest.json: ${r.status}`);
+      return r.json();
     });
-    this.encoder = ENCODER;
+    return this.manifest;
   }
 
-  /** Categories present in the loaded data (to complete the settings taxonomy). */
+  #batch(entry) {
+    if (!this.batches.has(entry.date)) {
+      this.batches.set(entry.date, (async () => {
+        const res = await fetch(`data/${entry.file}`, { cache: "no-cache" });
+        if (!res.ok) throw new Error(`cannot load ${entry.file}: ${res.status}`);
+        const papers = (await res.json()).papers;
+        papers.forEach((p) => (p.batch = entry.date));
+        const info = entry.encoders?.[ENCODER];
+        if (info) {
+          try {
+            const buf = await (await fetch(`data/${info.file}`, { cache: "no-cache" })).arrayBuffer();
+            const all = f16ToF32(new Uint16Array(buf));
+            if (all.length === papers.length * info.dim) {
+              papers.forEach((p, i) => {
+                const v = all.subarray(i * info.dim, (i + 1) * info.dim);
+                if (v.some((x) => x !== 0)) p.vec = v;
+              });
+              this.encoder = ENCODER;
+            }
+          } catch { /* vectors are optional */ }
+        }
+        return papers;
+      })().catch((e) => { this.batches.delete(entry.date); throw e; }));
+    }
+    return this.batches.get(entry.date);
+  }
+
+  /** Newest batch: {date, papers}. */
+  async latest() {
+    const { batches } = await this.#manifest();
+    return { date: batches[0].date, papers: await this.#batch(batches[0]) };
+  }
+
+  async latestDate() {
+    return (await this.#manifest()).batches[0]?.date ?? null;
+  }
+
+  /** All papers of the recent batches (newest first). */
+  async recent() {
+    const { batches } = await this.#manifest();
+    return (await Promise.all(batches.map((b) => this.#batch(b)))).flat();
+  }
+
+  /** Categories present in the newest batch (to complete the settings taxonomy). */
   async knownCategories() {
-    await this.load();
-    return [...new Set(this.papers.flatMap((p) => p.categories))];
+    return [...new Set((await this.latest()).papers.flatMap((p) => p.categories))];
   }
 
-  async next({ count, categories, exclude, score }) {
-    await this.load();
+  /** Random unrated papers from the recent batches, restricted to the user's categories. */
+  async next({ count, categories, exclude }) {
     const wanted = new Set(categories);
-    const pool = this.papers.filter(
-      (p) => !exclude.has(p.id) && (wanted.size === 0 || p.categories.some((c) => wanted.has(c)))
-    );
-    return score ? rankWithExploration(pool, score, 0.2, count) : sample(pool, count);
+    const pool = (await this.recent()).filter((p) => !exclude.has(p.id) && matches(p, wanted));
+    return shuffle(pool).slice(0, count);
   }
 }
+
+export { matches };

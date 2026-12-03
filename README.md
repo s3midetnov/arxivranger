@@ -14,3 +14,10 @@ Local app: `python3 -m http.server --directory app` → http://localhost:8000
 Encoders are plugins: add one line to `pipeline/encoders/registry.py` (default: `qwen3-0.6b`) and run
 `python3 pipeline/embed.py --encoder <name>` or pass `encoders` to the workflow. Encoders never overwrite each other.
 Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt` (inside a venv).
+
+## Taste model (app)
+Each user gets a logistic regression `p(like) = σ(w·x + b)` over the paper embedding `x` (encoder set in
+`app/js/config.js`; vectors exported by `pipeline/export_app.py`). `w`, `b` live in IndexedDB; each rated
+paper stores its vector so the model can be retrained at any time. Swipes: right = like, left = dislike,
+up = super like (label 1, weight 2), down = ignore (stored, never shown again, not used for training).
+After ≥8 labelled papers (≥2 per class) the queue is ranked by predicted probability with ~20% random exploration.

@@ -1,6 +1,6 @@
-const CACHE = "arxivranger-v2";
+const CACHE = "arxivranger-v3";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
-  "js/main.js", "js/db.js", "js/source.js", "js/taxonomy.js", "js/swipe.js"];
+  "js/main.js", "js/db.js", "js/source.js", "js/taxonomy.js", "js/swipe.js", "js/config.js", "js/vectors.js", "js/lr.js", "js/train-worker.js"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));

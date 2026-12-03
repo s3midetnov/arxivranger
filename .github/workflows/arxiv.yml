@@ -73,6 +73,10 @@ jobs:
           EMBED_ENCODERS: ${{ inputs.encoders }}
         run: python3 pipeline/embed.py
 
+      - name: Export vectors for the app
+        if: ${{ !inputs.skip_embed && !cancelled() }}
+        run: python3 pipeline/export_app.py
+
       - name: Commit data
         if: ${{ !cancelled() }}
         run: |

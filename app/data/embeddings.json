@@ -1,0 +1,10 @@
+{
+  "announced": "2026-12-02",
+  "encoders": {
+    "sciembed": {
+      "dim": 768,
+      "file": "latest.sciembed.f16",
+      "present": 2313
+    }
+  }
+}

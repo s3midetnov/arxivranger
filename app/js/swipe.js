@@ -1,4 +1,4 @@
-// Drag a card: right = like, left = dislike, up = superlike. Tap = onTap.
+// Drag a card: right = like, left = dislike, up = superlike, down = ignore. Tap = onTap.
 const THRESHOLD = 100;
 
 export function attachSwipe(card, { onDecision, onTap }) {
@@ -7,10 +7,12 @@ export function attachSwipe(card, { onDecision, onTap }) {
     like: card.querySelector(".stamp.like"),
     dislike: card.querySelector(".stamp.dislike"),
     superlike: card.querySelector(".stamp.superlike"),
+    ignore: card.querySelector(".stamp.ignore"),
   };
 
   const direction = () => {
     if (dy < -THRESHOLD && Math.abs(dy) > Math.abs(dx)) return "superlike";
+    if (dy > THRESHOLD && Math.abs(dy) > Math.abs(dx)) return "ignore";
     if (dx > THRESHOLD) return "like";
     if (dx < -THRESHOLD) return "dislike";
     return null;
@@ -18,10 +20,12 @@ export function attachSwipe(card, { onDecision, onTap }) {
 
   const paint = () => {
     card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 20}deg)`;
-    const up = dy < 0 && Math.abs(dy) > Math.abs(dx);
-    stamps.like.style.opacity = !up && dx > 0 ? Math.min(dx / THRESHOLD, 1) : 0;
-    stamps.dislike.style.opacity = !up && dx < 0 ? Math.min(-dx / THRESHOLD, 1) : 0;
+    const vert = Math.abs(dy) > Math.abs(dx);
+    const up = dy < 0 && vert, down = dy > 0 && vert;
+    stamps.like.style.opacity = !vert && dx > 0 ? Math.min(dx / THRESHOLD, 1) : 0;
+    stamps.dislike.style.opacity = !vert && dx < 0 ? Math.min(-dx / THRESHOLD, 1) : 0;
     stamps.superlike.style.opacity = up ? Math.min(-dy / THRESHOLD, 1) : 0;
+    stamps.ignore.style.opacity = down ? Math.min(dy / THRESHOLD, 1) : 0;
   };
 
   card.addEventListener("pointerdown", (e) => {
@@ -51,7 +55,7 @@ export function attachSwipe(card, { onDecision, onTap }) {
 /** Animate card off-screen, then call done. Also used by buttons/keys. */
 export function fling(card, dir, fromX = 0, fromY = 0, done) {
   const tx = dir === "like" ? 600 : dir === "dislike" ? -600 : fromX;
-  const ty = dir === "superlike" ? -700 : fromY;
+  const ty = dir === "superlike" ? -700 : dir === "ignore" ? 700 : fromY;
   card.style.transition = "transform .25s ease-out, opacity .25s";
   card.style.transform = `translate(${tx}px, ${ty}px) rotate(${tx / 20}deg)`;
   card.style.opacity = 0;

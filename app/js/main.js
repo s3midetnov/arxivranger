@@ -1,11 +1,17 @@
 import { getSetting, setSetting, rateArticle, unrateArticle, getRated, getRatedIds } from "./db.js";
-import { LatestBatchSource } from "./source.js";
+import { LatestBatchSource, rankWithExploration } from "./source.js";
+import { ENCODER } from "./config.js";
+import { train, predict } from "./lr.js";
 import { buildTree } from "./taxonomy.js";
 import { attachSwipe, fling } from "./swipe.js";
 
 const QUEUE_TARGET = 100;
 const QUEUE_LOW = 20;
-const LABEL = { like: "Like", dislike: "Dislike", superlike: "Super like" };
+const LABEL = { like: "Like", dislike: "Dislike", superlike: "Super like", ignore: "Ignore" };
+// taste model training data: ignore = no signal (excluded)
+const Y = { like: 1, superlike: 1, dislike: 0 };
+const WEIGHT = { like: 1, superlike: 2, dislike: 1 };
+const MIN_LABELED = 8, MIN_PER_CLASS = 2;
 
 const state = {
   source: new LatestBatchSource(),
@@ -17,11 +23,69 @@ const state = {
   libFilter: "all",
   stale: false,          // settings changed -> rebuild queue
   error: null,
+  model: null,           // {encoder, w, b, n, pos, neg, trained_at}: p(like) = sigmoid(w·x + b)
 };
 
 const $view = document.getElementById("view");
 const $status = document.getElementById("status");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/* ---------- taste model (per-user logistic regression) ---------- */
+const score = (a) => (state.model && a.vec ? predict(state.model, a.vec) : null);
+
+function toRecord(article) {
+  const { vec, ...rest } = article;
+  // slice(): a subarray would make IndexedDB store the whole shared buffer
+  return vec ? { ...rest, embeddings: { [state.source.encoder]: vec.slice() } } : rest;
+}
+
+async function labeled() {
+  const rows = (await getRated()).filter((r) => r.rating in Y && r.embeddings?.[ENCODER]);
+  const pos = rows.filter((r) => Y[r.rating]).length;
+  return { rows, pos, neg: rows.length - pos };
+}
+
+let worker, trainSeq = 0, trainTimer;
+const pending = new Map();
+function runTrain(args) {
+  try {
+    worker ??= Object.assign(new Worker("js/train-worker.js", { type: "module" }), {
+      onmessage: (e) => { pending.get(e.data.id)?.(e.data); pending.delete(e.data.id); },
+    });
+    return new Promise((resolve) => { pending.set(args.id, resolve); worker.postMessage(args, [args.X.buffer]); });
+  } catch {
+    return Promise.resolve({ id: args.id, ...train(args) });  // no module workers: train on main thread
+  }
+}
+
+function trainSoon() { clearTimeout(trainTimer); trainTimer = setTimeout(retrain, 800); }
+
+async function retrain() {
+  const { rows, pos, neg } = await labeled();
+  if (rows.length < MIN_LABELED || pos < MIN_PER_CLASS || neg < MIN_PER_CLASS) {
+    state.model = null;
+    await setSetting(`model:${ENCODER}`, null);
+    return updateStatus();
+  }
+  const d = rows[0].embeddings[ENCODER].length;
+  const X = new Float32Array(rows.length * d);
+  rows.forEach((r, i) => X.set(r.embeddings[ENCODER], i * d));
+  const id = ++trainSeq;
+  const w0 = state.model?.w.length === d ? state.model.w : undefined;
+  const res = await runTrain({
+    id, X, d, n: rows.length, w0, b0: state.model?.b ?? 0,
+    y: rows.map((r) => Y[r.rating]), sw: rows.map((r) => WEIGHT[r.rating]),
+  });
+  if (id !== trainSeq) return;  // superseded by a newer training run
+  state.model = { encoder: ENCODER, w: res.w, b: res.b, n: rows.length, pos, neg, trained_at: new Date().toISOString() };
+  await setSetting(`model:${ENCODER}`, state.model);
+  // re-rank what is queued, but leave the two visible cards alone
+  if (state.queue.length > 3) {
+    const rest = state.queue.slice(2);
+    state.queue = [...state.queue.slice(0, 2), ...rankWithExploration(rest, score, 0.2, rest.length)];
+  }
+  updateStatus();
+}
 
 /* ---------- queue ---------- */
 let refilling = null;
@@ -30,7 +94,7 @@ function refill() {
   refilling ??= (async () => {
     try {
       const exclude = new Set([...state.ratedIds, ...state.queue.map((a) => a.id)]);
-      const more = await state.source.next({ count: QUEUE_TARGET - state.queue.length, categories: state.categories, exclude });
+      const more = await state.source.next({ count: QUEUE_TARGET - state.queue.length, categories: state.categories, exclude, score: state.model ? score : null });
       state.queue.push(...more);
       state.error = null;
     } catch (e) {
@@ -54,7 +118,8 @@ function decide(dir) {
     state.queue.shift();
     state.ratedIds.add(article.id);
     state.last = article;
-    await rateArticle(article, dir);
+    await rateArticle(toRecord(article), dir);
+    trainSoon();
     await refill();
     busy = false;
     render();
@@ -67,21 +132,24 @@ async function undo() {
   state.last = null;
   await unrateArticle(a.id);
   state.ratedIds.delete(a.id);
-  state.queue.unshift(Object.fromEntries(Object.entries(a).filter(([k]) => k !== "rating" && k !== "rated_at")));
+  state.queue.unshift(a);
+  trainSoon();
   render();
 }
 
 /* ---------- views ---------- */
 function updateStatus() {
   const b = state.source.announced ? `batch ${state.source.announced} · ` : "";
-  $status.textContent = `${b}${state.ratedIds.size} rated`;
+  $status.textContent = `${b}${state.ratedIds.size} rated${state.model ? " · model on" : ""}`;
 }
 
 function cardHtml(a, top) {
   const date = (a.published || "").slice(0, 10);
+  const p = score(a);
+  const match = p == null ? "" : ` · <span class="match">≈${Math.round(p * 100)}% like</span>`;
   return `<article class="card ${top ? "top" : "behind"}" data-id="${esc(a.id)}">
-    <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span>
-    <div class="meta">${esc(a.primary_category)} · ${esc(date)}</div>
+    <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore">SKIP</span>
+    <div class="meta">${esc(a.primary_category)} · ${esc(date)}${match}</div>
     <h2>${esc(a.title)}</h2>
     <div class="authors">${esc(a.authors)}</div>
     <p class="abstract">${esc(a.abstract)}</p>
@@ -120,12 +188,14 @@ function renderSwipe() {
     <div class="actions">
       <button id="undo" title="Undo" ${state.last ? "" : "disabled"}>↺</button>
       <button id="b-dislike" class="dislike" title="Dislike (←)">✕</button>
+      <button id="b-ignore" class="ignore" title="Ignore (↓)">⊘</button>
       <button id="b-super" class="superlike" title="Super like (↑)">★</button>
       <button id="b-like" class="like" title="Like (→)">♥</button>
     </div>`;
   attachSwipe($view.querySelector(".card.top"), { onDecision: decide, onTap: () => showSheet(top) });
   $view.querySelector("#undo").onclick = undo;
   $view.querySelector("#b-dislike").onclick = () => decide("dislike");
+  $view.querySelector("#b-ignore").onclick = () => decide("ignore");
   $view.querySelector("#b-super").onclick = () => decide("superlike");
   $view.querySelector("#b-like").onclick = () => decide("like");
 }
@@ -133,7 +203,7 @@ function renderSwipe() {
 async function renderLibrary() {
   const all = (await getRated()).sort((a, b) => b.rated_at.localeCompare(a.rated_at));
   const shown = state.libFilter === "all" ? all : all.filter((a) => a.rating === state.libFilter);
-  const filters = ["all", "superlike", "like", "dislike"]
+  const filters = ["all", "superlike", "like", "dislike", "ignore"]
     .map((f) => `<button class="${f === state.libFilter ? "active" : ""}" data-filter="${f}">${f === "all" ? "All" : LABEL[f]} (${f === "all" ? all.length : all.filter((a) => a.rating === f).length})</button>`).join("");
   $view.innerHTML = `<div class="page">
     <div class="filters">${filters}</div>
@@ -141,12 +211,12 @@ async function renderLibrary() {
     ${shown.map((a) => `<div class="item" data-id="${esc(a.id)}">
         <a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>
         <div class="meta">${esc(a.primary_category)} · rated ${esc(a.rated_at.slice(0, 10))}</div>
-        <div class="rate">${["superlike", "like", "dislike"].map((r) => `<button data-rate="${r}" class="${a.rating === r ? "active" : ""}">${LABEL[r]}</button>`).join("")}<button data-rate="none">Remove</button></div>
+        <div class="rate">${["superlike", "like", "dislike", "ignore"].map((r) => `<button data-rate="${r}" class="${a.rating === r ? "active" : ""}">${LABEL[r]}</button>`).join("")}<button data-rate="none">Remove</button></div>
       </div>`).join("") || `<p class="empty">Nothing here yet.</p>`}
   </div>`;
   $view.querySelectorAll("[data-filter]").forEach((b) => (b.onclick = () => { state.libFilter = b.dataset.filter; renderLibrary(); }));
   $view.querySelector("#export").onclick = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(all, null, 2)], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(all.map(({ embeddings, ...a }) => a), null, 2)], { type: "application/json" }));
     Object.assign(document.createElement("a"), { href: url, download: "arxivranger-ratings.json" }).click();
     URL.revokeObjectURL(url);
   };
@@ -155,6 +225,7 @@ async function renderLibrary() {
     const art = all.find((a) => a.id === id);
     if (b.dataset.rate === "none") { await unrateArticle(id); state.ratedIds.delete(id); }
     else await rateArticle(art, b.dataset.rate);
+    trainSoon();
     renderLibrary();
     updateStatus();
   }));
@@ -165,7 +236,16 @@ async function renderSettings() {
   try { extra = await state.source.knownCategories(); } catch { /* offline: static taxonomy only */ }
   const tree = buildTree(extra);
   const sel = new Set(state.categories);
+  const lab = await labeled();
+  const m = state.model;
+  const modelHtml = !state.source.encoder
+    ? `No "${esc(ENCODER)}" vectors for the current batch, so ranking is off.`
+    : m
+      ? `Trained on ${m.n} ratings (${m.pos} likes, ${m.neg} dislikes). Queue is ranked by predicted like probability, with ~20% random exploration.`
+      : `Needs ≥${MIN_LABELED} rated papers with ≥${MIN_PER_CLASS} likes and ≥${MIN_PER_CLASS} dislikes (now ${lab.rows.length}: ${lab.pos} likes, ${lab.neg} dislikes). Until then the queue is random.`;
   $view.innerHTML = `<div class="page">
+    <div class="model"><b>Taste model</b> · ${esc(ENCODER)}<br>${modelHtml}<br>
+      <button id="m-retrain">Retrain</button><button id="m-reset">Reset</button></div>
     <p class="note">Pick the categories you care about. Nothing selected = everything.</p>
     ${Object.entries(tree).map(([g, { title, subs }]) => {
       const codes = Object.keys(subs).sort();
@@ -179,6 +259,12 @@ async function renderSettings() {
     const boxes = [...$view.querySelectorAll(`[data-in="${CSS.escape(el.dataset.group)}"]`)];
     el.indeterminate = !el.checked && boxes.some((b) => b.checked);
   });
+  $view.querySelector("#m-retrain").onclick = async () => { await retrain(); renderSettings(); };
+  $view.querySelector("#m-reset").onclick = async () => {
+    trainSeq++; state.model = null;
+    await setSetting(`model:${ENCODER}`, null);
+    updateStatus(); renderSettings();
+  };
   $view.onchange = async (e) => {
     const t = e.target;
     if (t.dataset.group) {
@@ -209,13 +295,14 @@ document.querySelector("nav").addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (state.tab !== "swipe" || document.querySelector(".sheet-bg")) return;
-  const dir = { ArrowRight: "like", ArrowLeft: "dislike", ArrowUp: "superlike" }[e.key];
+  const dir = { ArrowRight: "like", ArrowLeft: "dislike", ArrowUp: "superlike", ArrowDown: "ignore" }[e.key];
   if (dir) { e.preventDefault(); decide(dir); }
 });
 
 (async function init() {
   state.categories = await getSetting("categories", []);
   state.ratedIds = await getRatedIds();
+  state.model = await getSetting(`model:${ENCODER}`, null);
   // first run: no categories chosen yet -> open settings (user can leave empty = everything)
   if (!(await getSetting("onboarded", false))) {
     state.tab = "settings";

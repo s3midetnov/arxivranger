@@ -28,7 +28,7 @@ REGISTRY: dict[str, Callable[[], Encoder]] = {
     # "qwen3-4b": _st("qwen3-4b", "Qwen/Qwen3-Embedding-4B", query_prompt_name="query"),
     # "bge-m3": _st("bge-m3", "BAAI/bge-m3"),
 }
-DEFAULT = "qwen3-0.6b"
+DEFAULT = "sciembed"  # what the daily job computes (the app ranks with it); comma-separate for several
 
 
 def get_encoder(name: str) -> Encoder:

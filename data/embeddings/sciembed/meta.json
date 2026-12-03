@@ -1,0 +1,10 @@
+{
+  "name": "sciembed",
+  "dim": 768,
+  "class": "SentenceTransformerEncoder",
+  "model_id": "J0nasW/sciembed-full",
+  "max_seq_length": 512,
+  "doc_template": "{title}\n\n{abstract}",
+  "dtype": "float16",
+  "normalized": true
+}

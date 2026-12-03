@@ -99,6 +99,9 @@ def embed_encoder(name: str, days: dict[str, list[str]], data_dir: Path, batch_s
         rows_by_day = load_rows(data_dir, {d: missing[d] for d in block})
         for day in block:
             rows, path = rows_by_day.get(day, []), out_dir / f"{day}.npz"
+            # Longest first, so each encoder batch holds texts of similar length (less padding; ~25% faster on
+            # real abstracts). Row order inside the .npz does not matter: readers join on ids.
+            rows.sort(key=lambda r: len(r["title"]) + len(r["abstract"]), reverse=True)
             for i in range(0, len(rows), CHUNK):  # checkpoint: a crash/timeout loses at most one chunk
                 chunk = rows[i:i + CHUNK]
                 vecs = enc.encode_documents([DOC_TEMPLATE.format(**r) for r in chunk], batch_size).astype(np.float16)

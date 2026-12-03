@@ -205,7 +205,7 @@ function cardHtml(a, role, isLatest) {  // role: top | b1 | b2 (cards peeking ou
   const match = (p == null ? "" : ` · <span class="match">≈${Math.round(p * 100)}% like</span>`) +
     (r ? ` · <span class="badge">✓ ${esc(LABEL[r])}</span>` : "");
   return `<article class="card ${role === "top" ? "top" : `behind ${role}`}" data-id="${esc(a.id)}">
-    <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore">IGNORE</span>
+    <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore ${isLatest ? "next" : ""}">${isLatest ? "NEXT" : "IGNORE"}</span>
     <div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}${match}</div>
     <h2>${esc(a.title)}</h2>
     <div class="authors">${esc(a.authors)}</div>
@@ -252,7 +252,7 @@ function renderDeck() {
     <div class="deck">${b2 ? cardHtml(b2, "b2", latest) : ""}${b1 ? cardHtml(b1, "b1", latest) : ""}${cardHtml(top, "top", latest)}</div>
     <div class="actions">
       <button id="b-dislike" class="dislike" title="Dislike (←)">✕</button>
-      <button id="b-ignore" class="ignore" title="Ignore (↓)">⊘</button>
+      <button id="b-ignore" class="ignore ${latest ? "next" : ""}" title="${latest ? "Next (↓)" : "Ignore (↓)"}">${latest ? "↓" : "⊘"}</button>
       <button id="b-super" class="superlike" title="Super like (↑)">★</button>
       <button id="b-like" class="like" title="Like (→)">♥</button>
     </div>
@@ -345,7 +345,7 @@ const introHtml = () => `
     <li><b>Explore</b>: swipe through recent papers to teach the app your taste.<br>
       <span class="keys">→ ♥ like &nbsp; ← ✕ dislike &nbsp; ↑ ★ super like &nbsp; ↓ ⊘ ignore</span></li>
     <li><b>Latest</b>: the newest batch from your topics, best predicted matches first, in an endless loop.
-      Like and dislike teach the app; ignore just skips the card. The arrow at the top left goes back one card.
+      Like and dislike teach the app; swiping down just shows the next card. The arrow at the top left goes back one card.
 </li>
   </ul>
   <p class="note">Everything runs on your device: your ratings and the taste model are stored only in this browser

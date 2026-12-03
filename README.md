@@ -21,8 +21,8 @@ the bottom-right; they slide forward on swipe) (right = like, left = dislike, up
 The button at the top left is Undo in Explore and "previous card" in Latest.
 - **Latest**: a cyclic deck over the whole newest batch within the user's topics, best predicted like-probability
   first (stable random order until the model is trained; re-ordered with the current model after each full cycle).
-  Like / dislike / super like store a rating (they train the model) and show the next card; **ignore stores nothing**
-  (as if the card was not seen) and shows the next card. The top-left button shows the previous card, `(i-1) mod n`.
+  Like / dislike / super like store a rating (they train the model) and show the next card; swiping down is just "next" (labelled NEXT,
+  nothing stored, as if the card was not seen). The top-left button shows the previous card, `(i-1) mod n`.
   Cards stay in the ring; an already-rated card shows "✓ Like" etc. and can be re-rated.
 - **Explore**: swipe deck drawn from the last 3 batches to train the model; every swipe is stored (ignore = soft
   label 0.25); the top-left button undoes the last swipe (one level). No match badge, to avoid anchoring labels.

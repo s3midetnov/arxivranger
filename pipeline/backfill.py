@@ -75,7 +75,8 @@ def benchmark(name: str, n: int, batch_size: int) -> None:
     t = time.time()
     enc.encode_documents(texts, batch_size)
     speed = n / (time.time() - t)
-    print(f"{name}: {speed:.1f} docs/s (batch {batch_size})")
+    print(f"{name}: {speed:.1f} docs/s (batch {batch_size}) on one synthetic abstract; "
+          f"real papers are slower, measure them with pipeline/bench_real.py")
     for papers in (300_000, 1_000_000, 1_500_000):
         print(f"  {papers:>9,} papers -> {papers / speed / 3600:.1f} h")
 

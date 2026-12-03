@@ -42,15 +42,21 @@ FIELDS = [
 ]
 
 
-def http_get(url: str, retries: int = 6) -> bytes:
+BACKOFF = [30, 60, 120, 240, 480, 600]  # seconds; arXiv answers 429 when hit too often, so be patient
+
+
+def http_get(url: str, retries: int = len(BACKOFF)) -> bytes:
     for attempt in range(retries):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "arxivranger/1.0"})
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except (urllib.error.URLError, TimeoutError) as e:
-            wait = 5 * 2 ** attempt
-            print(f"  request failed ({e}); retry in {wait}s", file=sys.stderr)
+            wait = BACKOFF[attempt]
+            ra = getattr(e, "headers", None) and e.headers.get("Retry-After")
+            if ra and ra.isdigit():
+                wait = max(wait, int(ra))
+            print(f"  request failed ({e}); retry in {wait}s", file=sys.stderr, flush=True)
             time.sleep(wait)
     raise RuntimeError(f"giving up on {url}")
 
@@ -191,12 +197,18 @@ def main() -> None:
     p.add_argument("--skip-existing", action="store_true", help="skip batches that are already stored")
     a = p.parse_args()
 
+    catchup = False
     if a.start:
         start, end = a.start, a.end or a.start
     elif a.date:
         start = end = a.date
     else:
-        start = end = latest_listing()
+        # default (daily job): the latest batch plus any batch of the last 7 days that is still missing,
+        # so a failed/skipped run or a late announcement never leaves a permanent gap
+        end = latest_listing()
+        start = end - timedelta(days=7)
+        a.skip_existing = True
+        catchup = True
     if end < start:
         p.error("--end before --start")
 
@@ -204,8 +216,18 @@ def main() -> None:
     day = start
     while day <= end:
         if day.weekday() < 5 and day.isoformat() not in skip:
-            save(fetch_day(day), a.out_dir)  # write per batch: backfill survives interruption
-            mark_done(a.out_dir, day)
+            try:
+                rows = fetch_day(day)
+            except RuntimeError as e:
+                if not catchup:
+                    raise
+                print(f"WARNING: {day} not fetched ({e}); the next run will retry it", file=sys.stderr, flush=True)
+                day += timedelta(days=1)
+                continue
+            save(rows, a.out_dir)  # write per batch: backfill survives interruption
+            # an empty recent batch may just not be indexed yet by the API: retry it on the next run
+            if rows or day < datetime.now(timezone.utc).date() - timedelta(days=3):
+                mark_done(a.out_dir, day)
             time.sleep(DELAY)
         day += timedelta(days=1)
 

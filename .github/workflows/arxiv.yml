@@ -1,0 +1,50 @@
+name: fetch-arxiv
+
+on:
+  schedule:
+    - cron: "30 6 * * *"   # daily 06:30 UTC, fetches latest announced batch
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Batch listing date YYYY-MM-DD (blank = latest)"
+        required: false
+      start:
+        description: "Backfill start YYYY-MM-DD"
+        required: false
+      end:
+        description: "Backfill end YYYY-MM-DD (inclusive)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-arxiv
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch
+        run: |
+          ARGS=""
+          [ -n "${{ inputs.date }}" ]  && ARGS="$ARGS --date ${{ inputs.date }}"
+          [ -n "${{ inputs.start }}" ] && ARGS="$ARGS --start ${{ inputs.start }}"
+          [ -n "${{ inputs.end }}" ]   && ARGS="$ARGS --end ${{ inputs.end }}"
+          [ -z "$ARGS" ] && ARGS="--app-json app/data/latest.json"
+          python3 pipeline/fetch_arxiv.py $ARGS
+      - name: Commit data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data app/data
+          if ! git diff --staged --quiet; then
+            git commit -m "data: arxiv update"
+            git push
+          fi

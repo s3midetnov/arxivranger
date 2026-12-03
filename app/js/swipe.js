@@ -1,0 +1,60 @@
+// Drag a card: right = like, left = dislike, up = superlike. Tap = onTap.
+const THRESHOLD = 100;
+
+export function attachSwipe(card, { onDecision, onTap }) {
+  let sx = 0, sy = 0, dx = 0, dy = 0, dragging = false, moved = false;
+  const stamps = {
+    like: card.querySelector(".stamp.like"),
+    dislike: card.querySelector(".stamp.dislike"),
+    superlike: card.querySelector(".stamp.superlike"),
+  };
+
+  const direction = () => {
+    if (dy < -THRESHOLD && Math.abs(dy) > Math.abs(dx)) return "superlike";
+    if (dx > THRESHOLD) return "like";
+    if (dx < -THRESHOLD) return "dislike";
+    return null;
+  };
+
+  const paint = () => {
+    card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 20}deg)`;
+    const up = dy < 0 && Math.abs(dy) > Math.abs(dx);
+    stamps.like.style.opacity = !up && dx > 0 ? Math.min(dx / THRESHOLD, 1) : 0;
+    stamps.dislike.style.opacity = !up && dx < 0 ? Math.min(-dx / THRESHOLD, 1) : 0;
+    stamps.superlike.style.opacity = up ? Math.min(-dy / THRESHOLD, 1) : 0;
+  };
+
+  card.addEventListener("pointerdown", (e) => {
+    dragging = true; moved = false; sx = e.clientX; sy = e.clientY; dx = dy = 0;
+    card.setPointerCapture(e.pointerId);
+    card.style.transition = "none";
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    dx = e.clientX - sx; dy = e.clientY - sy;
+    if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+    paint();
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    const dir = direction();
+    if (dir) return fling(card, dir, dx, dy, () => onDecision(dir));
+    card.style.transition = "transform .2s";
+    dx = dy = 0; paint();
+    if (!moved) onTap?.();
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+
+/** Animate card off-screen, then call done. Also used by buttons/keys. */
+export function fling(card, dir, fromX = 0, fromY = 0, done) {
+  const tx = dir === "like" ? 600 : dir === "dislike" ? -600 : fromX;
+  const ty = dir === "superlike" ? -700 : fromY;
+  card.style.transition = "transform .25s ease-out, opacity .25s";
+  card.style.transform = `translate(${tx}px, ${ty}px) rotate(${tx / 20}deg)`;
+  card.style.opacity = 0;
+  card.style.pointerEvents = "none";
+  setTimeout(done, 230);
+}

@@ -16,11 +16,12 @@ Encoders are plugins: add one line to `pipeline/encoders/registry.py` (default: 
 Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt` (inside a venv).
 
 ## App (windows)
-- **Latest batch** (left button): the newest batch, filtered by the user's categories, ranked by the taste model
-  (stable random order until the model is trained).
-- **Rate papers** (right button): swipe cards drawn at random from the last 3 batches
-  (right = like, left = dislike, up = super like, down = ignore). Random on purpose: ranking the training queue
-  by the model would bias the labels towards what it already likes.
+- **Latest batch** (left button): swipe deck of the newest batch within the user's categories, best predicted
+  like-probability first (stable random order until the model is trained). Shows a "≈NN% like" badge.
+- **Rate papers** (right button): swipe deck drawn from the last 3 batches to train the model
+  (right = like, left = dislike, up = super like, down = ignore). Currently uniform random; no badge, to avoid
+  anchoring the labels. The selection lives in `app/js/strategy.js` (`selectForTraining`, with a Thompson-sampling
+  TODO); the latest-batch ordering is `rankLatest` in the same file.
 - ☰ Library and ⚙ Settings (categories + taste model) are in the header.
 - `pipeline/export_app.py` writes the last 3 batches + vectors to `app/data/` (run by the daily workflow).
 

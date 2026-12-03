@@ -4,14 +4,6 @@
 import { ENCODER } from "./config.js";
 import { f16ToF32 } from "./vectors.js";
 
-function shuffle(a) {
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 const matches = (p, wanted) => wanted.size === 0 || p.categories.some((c) => wanted.has(c));
 
 export class BatchSource {
@@ -75,11 +67,10 @@ export class BatchSource {
     return [...new Set((await this.latest()).papers.flatMap((p) => p.categories))];
   }
 
-  /** Random unrated papers from the recent batches, restricted to the user's categories. */
-  async next({ count, categories, exclude }) {
+  /** Unrated papers of the recent batches within the user's categories (selection is up to strategy.js). */
+  async candidates({ categories, exclude }) {
     const wanted = new Set(categories);
-    const pool = (await this.recent()).filter((p) => !exclude.has(p.id) && matches(p, wanted));
-    return shuffle(pool).slice(0, count);
+    return (await this.recent()).filter((p) => !exclude.has(p.id) && matches(p, wanted));
   }
 }
 

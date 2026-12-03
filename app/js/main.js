@@ -1,5 +1,6 @@
 import { getSetting, setSetting, rateArticle, unrateArticle, getRated, getRatedIds } from "./db.js";
 import { BatchSource, matches } from "./source.js";
+import { rankLatest, selectForTraining } from "./strategy.js";
 import { ENCODER } from "./config.js";
 import { train, predict } from "./lr.js";
 import { buildTree } from "./taxonomy.js";
@@ -12,20 +13,15 @@ const LABEL = { like: "Like", dislike: "Dislike", superlike: "Super like", ignor
 // dislike is the strongest negative, ignore (swipe down) is only mildly negative.
 const Y = { like: 1, superlike: 1, ignore: 0.25, dislike: 0 };
 const WEIGHT = { like: 1, superlike: 2, dislike: 1, ignore: 1 };
-const FEED_PAGE = 50;
 const MIN_LABELED = 8, MIN_PER_CLASS = 2;
 
 const state = {
   source: new BatchSource(),
   latestDate: null,
-  feedShown: FEED_PAGE,
   categories: [],        // user setting: selected category codes, e.g. "cs.LG"
   ratedIds: new Set(),
-  queue: [],
-  last: null,            // last decision, for undo
   tab: "latest",     // latest | rate | library | settings
   libFilter: "all",
-  stale: false,          // settings changed -> rebuild queue
   error: null,
   model: null,           // {encoder, w, b, n, pos, neg, trained_at}: p(like) = sigmoid(w·x + b)
 };
@@ -83,18 +79,41 @@ async function retrain() {
   if (id !== trainSeq) return;  // superseded by a newer training run
   state.model = { encoder: ENCODER, w: res.w, b: res.b, n: rows.length, pos, neg, trained_at: new Date().toISOString() };
   await setSetting(`model:${ENCODER}`, state.model);
+  const L = decks.latest;  // re-rank what is left of the latest batch; the two visible cards stay
+  if (!L.stale && L.queue.length > 3) L.queue = [...L.queue.slice(0, 2), ...rankLatest(L.queue.slice(2), score)];
   updateStatus();
 }
 
-/* ---------- queue ---------- */
+/* ---------- decks (swipe queues) ---------- */
+// latest: whole newest batch, ordered by the model.  rate: random-ish papers from recent batches, to train.
+const decks = {
+  latest: { queue: [], last: null, stale: true },
+  rate: { queue: [], last: null, stale: true },
+};
+const markStale = () => Object.values(decks).forEach((d) => (d.stale = true));
+
+async function loadLatestDeck() {
+  try {
+    const { date, papers } = await state.source.latest();
+    state.latestDate = date;
+    const wanted = new Set(state.categories);
+    decks.latest.queue = rankLatest(papers.filter((p) => !state.ratedIds.has(p.id) && matches(p, wanted)), score);
+    state.error = null;
+  } catch (e) {
+    state.error = e.message;
+  }
+}
+
+/* ---------- training queue ---------- */
 let refilling = null;
 function refill() {
-  if (state.queue.length >= QUEUE_LOW) return Promise.resolve();
+  if (decks.rate.queue.length >= QUEUE_LOW) return Promise.resolve();
   refilling ??= (async () => {
     try {
-      const exclude = new Set([...state.ratedIds, ...state.queue.map((a) => a.id)]);
-      const more = await state.source.next({ count: QUEUE_TARGET - state.queue.length, categories: state.categories, exclude });
-      state.queue.push(...more);
+      const exclude = new Set([...state.ratedIds, ...decks.rate.queue.map((a) => a.id)]);
+      const pool = await state.source.candidates({ categories: state.categories, exclude });
+      const q = decks.rate.queue;
+      q.push(...selectForTraining(pool, { count: QUEUE_TARGET - q.length, model: state.model }));
       state.error = null;
     } catch (e) {
       state.error = e.message;
@@ -108,30 +127,33 @@ function refill() {
 /* ---------- decisions ---------- */
 let busy = false;
 function decide(dir) {
-  const article = state.queue[0];
+  const deck = decks[state.tab];
+  const article = deck?.queue[0];
   const card = document.querySelector(".card.top");
   if (!article || !card || busy) return;
   busy = true;
   const rect = new DOMMatrixReadOnly(getComputedStyle(card).transform);
   fling(card, dir, rect.m41, rect.m42, async () => {
-    state.queue.shift();
     state.ratedIds.add(article.id);
-    state.last = article;
+    for (const d of Object.values(decks)) d.queue = d.queue.filter((a) => a.id !== article.id);  // gone from both decks
+    deck.last = article;
     await rateArticle(toRecord(article), dir);
     trainSoon();
-    await refill();
+    if (state.tab === "rate") await refill();  // don't pull the older batches while only using Latest
     busy = false;
     render();
   });
 }
 
 async function undo() {
-  if (!state.last || busy) return;
-  const a = state.last;
-  state.last = null;
+  const deck = decks[state.tab];
+  if (!deck?.last || busy) return;
+  const a = deck.last;
+  deck.last = null;
   await unrateArticle(a.id);
   state.ratedIds.delete(a.id);
-  state.queue.unshift(a);
+  deck.queue.unshift(a);
+  Object.values(decks).forEach((d) => d !== deck && (d.stale = true));
   trainSoon();
   render();
 }
@@ -142,11 +164,13 @@ function updateStatus() {
   $status.textContent = `${b}${state.ratedIds.size} rated${state.model ? " · model on" : ""}`;
 }
 
-function cardHtml(a, top) {
+function cardHtml(a, top, showScore) {
   const date = (a.published || "").slice(0, 10);
+  const p = showScore ? score(a) : null;
+  const match = p == null ? "" : ` · <span class="match">≈${Math.round(p * 100)}% like</span>`;
   return `<article class="card ${top ? "top" : "behind"}" data-id="${esc(a.id)}">
     <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore">IGNORE</span>
-    <div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}</div>
+    <div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}${match}</div>
     <h2>${esc(a.title)}</h2>
     <div class="authors">${esc(a.authors)}</div>
     <p class="abstract">${esc(a.abstract)}</p>
@@ -169,26 +193,32 @@ function showSheet(a) {
   document.body.append(el);
 }
 
-function renderRate() {
+function renderDeck() {
+  const deck = decks[state.tab];
+  const queue = deck.queue;
   if (state.error) {
     $view.innerHTML = `<div class="empty">Could not load articles.<br><small>${esc(state.error)}</small><br><button id="retry">Retry</button></div>`;
-    document.getElementById("retry").onclick = async () => { await refill(); render(); };
+    document.getElementById("retry").onclick = () => { deck.stale = true; render(); };
     return;
   }
-  if (!state.queue.length) {
-    $view.innerHTML = `<div class="empty">No unrated articles left in the recent batches for your categories.<br><small>Change categories in ⚙ Settings, or come back after the next batch.</small></div>`;
+  if (!queue.length) {
+    $view.innerHTML = state.tab === "latest"
+      ? `<div class="empty">You have been through the whole latest batch for your categories. 🎉<br><small>Come back after the next batch, or change categories in ⚙ Settings.</small></div>`
+      : `<div class="empty">No unrated articles left in the recent batches for your categories.<br><small>Change categories in ⚙ Settings, or come back after the next batch.</small></div>`;
     return;
   }
-  const [top, next] = state.queue;
+  const [top, next] = queue;
+  const showScore = state.tab === "latest";  // not in the training window: avoid anchoring the labels
   $view.innerHTML = `
-    <div class="deck">${next ? cardHtml(next, false) : ""}${cardHtml(top, true)}</div>
+    <div class="deck">${next ? cardHtml(next, false, showScore) : ""}${cardHtml(top, true, showScore)}</div>
     <div class="actions">
-      <button id="undo" title="Undo" ${state.last ? "" : "disabled"}>↺</button>
+      <button id="undo" title="Undo" ${deck.last ? "" : "disabled"}>↺</button>
       <button id="b-dislike" class="dislike" title="Dislike (←)">✕</button>
       <button id="b-ignore" class="ignore" title="Ignore (↓)">⊘</button>
       <button id="b-super" class="superlike" title="Super like (↑)">★</button>
       <button id="b-like" class="like" title="Like (→)">♥</button>
-    </div>`;
+    </div>
+    <div class="left">${state.tab === "latest" ? `${queue.length} left in this batch` : ""}</div>`;
   attachSwipe($view.querySelector(".card.top"), { onDecision: decide, onTap: () => showSheet(top) });
   $view.querySelector("#undo").onclick = undo;
   $view.querySelector("#b-dislike").onclick = () => decide("dislike");
@@ -222,6 +252,7 @@ async function renderLibrary() {
     const art = all.find((a) => a.id === id);
     if (b.dataset.rate === "none") { await unrateArticle(id); state.ratedIds.delete(id); }
     else await rateArticle(art, b.dataset.rate);
+    markStale();
     trainSoon();
     renderLibrary();
     updateStatus();
@@ -268,46 +299,10 @@ async function renderSettings() {
       $view.querySelectorAll(`[data-in="${CSS.escape(t.dataset.group)}"]`).forEach((b) => (b.checked = t.checked));
     }
     state.categories = [...$view.querySelectorAll("[data-code]:checked")].map((b) => b.dataset.code);
-    state.stale = true;
+    markStale();
     await setSetting("categories", state.categories);
     renderSettings();
   };
-}
-
-const stableKey = (a) => { let h = 7; for (const ch of a.id) h = (h * 31 + ch.charCodeAt(0)) | 0; return h; };
-
-async function renderLatest() {
-  let batch;
-  try {
-    batch = await state.source.latest();
-  } catch (e) {
-    $view.innerHTML = `<div class="empty">Could not load the latest batch.<br><small>${esc(e.message)}</small><br><button id="retry">Retry</button></div>`;
-    document.getElementById("retry").onclick = render;
-    return;
-  }
-  state.latestDate = batch.date;
-  updateStatus();
-  const wanted = new Set(state.categories);
-  const ratings = new Map((await getRated()).map((r) => [r.id, r.rating]));
-  const rows = batch.papers.filter((p) => matches(p, wanted)).map((p) => ({ p, s: score(p) }));
-  // model on: by predicted probability (papers without a vector last); off: stable pseudo-random order
-  rows.sort(state.model ? (a, b) => (b.s ?? -1) - (a.s ?? -1) : (a, b) => stableKey(a.p) - stableKey(b.p));
-  const item = ({ p, s }) => `<details><summary>
-      <span class="t">${esc(p.title)}</span>
-      ${s == null ? "" : `<span class="badge match">≈${Math.round(s * 100)}%</span>`}
-      ${ratings.has(p.id) ? `<span class="badge">${esc(LABEL[ratings.get(p.id)])}</span>` : ""}
-      <div class="meta">${esc(p.primary_category)} · ${esc(p.authors.split(";").slice(0, 3).join(","))}</div></summary>
-      <div class="body"><p>${esc(p.abstract)}</p>
-        <div class="chips">${p.categories.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
-        <p><a href="${esc(p.link)}" target="_blank" rel="noopener">arXiv page</a> · <a href="${esc(p.pdf_link)}" target="_blank" rel="noopener">PDF</a></p></div>
-    </details>`;
-  const shown = rows.slice(0, state.feedShown);
-  $view.innerHTML = `<div class="page feed">
-    <p class="note">${rows.length} papers in your categories · ${state.model ? "ranked by your taste model" : "random order (rate papers to train the model)"}</p>
-    ${shown.map(item).join("") || `<p class="empty">No papers in your categories in this batch.</p>`}
-    ${rows.length > shown.length ? `<button class="more">Show more (${rows.length - shown.length} left)</button>` : ""}
-  </div>`;
-  $view.querySelector(".more")?.addEventListener("click", () => { state.feedShown += FEED_PAGE; renderLatest(); });
 }
 
 /* ---------- routing ---------- */
@@ -315,23 +310,25 @@ async function render() {
   $view.onchange = null;
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
   updateStatus();
-  if (state.tab === "latest") {
-    $view.innerHTML = `<div class="empty">Loading…</div>`;
-    await renderLatest();
-  } else if (state.tab === "rate") {
-    if (state.stale) { state.queue = []; state.stale = false; }
-    if (!state.queue.length) { $view.innerHTML = `<div class="empty">Loading…</div>`; await refill(); }
-    renderRate();
+  if (state.tab === "latest" || state.tab === "rate") {
+    const d = decks[state.tab];
+    if (d.stale || (state.tab === "rate" && !d.queue.length)) {
+      $view.innerHTML = `<div class="empty">Loading…</div>`;
+      if (state.tab === "latest") await loadLatestDeck();
+      else { d.queue = []; await refill(); }
+      d.stale = false;
+    }
+    renderDeck();
   } else if (state.tab === "library") await renderLibrary();
   else await renderSettings();
 }
 
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-tab]");
-  if (t) { state.tab = t.dataset.tab; state.feedShown = FEED_PAGE; render(); }
+  if (t) { state.tab = t.dataset.tab; render(); }
 });
 document.addEventListener("keydown", (e) => {
-  if (state.tab !== "rate" || document.querySelector(".sheet-bg")) return;
+  if (!decks[state.tab] || document.querySelector(".sheet-bg")) return;
   const dir = { ArrowRight: "like", ArrowLeft: "dislike", ArrowUp: "superlike", ArrowDown: "ignore" }[e.key];
   if (dir) { e.preventDefault(); decide(dir); }
 });

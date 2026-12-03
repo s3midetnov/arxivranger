@@ -8,14 +8,6 @@ h1 { font-size: 18px; margin: 0; }
 #status { color: var(--muted); font-size: 13px; flex: 1; }
 .icons button { border: 0; background: none; font-size: 20px; padding: 2px 8px; color: var(--muted); cursor: pointer; }
 .icons button.active { color: var(--accent); }
-.feed details { background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
-.feed summary { cursor: pointer; list-style: none; }
-.feed summary::-webkit-details-marker { display: none; }
-.feed .t { font-weight: 600; }
-.feed .body { margin-top: 8px; font-size: 14px; }
-.feed a { color: var(--accent); }
-.feed .badge { font-size: 12px; background: var(--bg); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
-.more { display: block; margin: 12px auto; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 16px; cursor: pointer; }
 main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 nav { display: flex; border-top: 1px solid var(--line); background: var(--card); padding-bottom: env(safe-area-inset-bottom); }
 nav button { flex: 1; padding: 14px 0; border: 0; background: none; color: var(--muted); font: inherit; }
@@ -41,6 +33,7 @@ button { font: inherit; color: inherit; }
 .model { background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 8px 0; font-size: 14px; }
 .model button { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: 13px; margin-right: 6px; cursor: pointer; }
 
+.left { text-align: center; color: var(--muted); font-size: 12px; padding-bottom: 6px; min-height: 18px; }
 .actions { display: flex; justify-content: center; gap: 12px; padding: 8px 0 14px; }
 .actions button { width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--line); background: var(--card); font-size: 24px; cursor: pointer; }
 .actions button:disabled { opacity: .35; }

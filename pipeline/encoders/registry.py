@@ -22,6 +22,8 @@ def _hash(dim: int) -> Callable[[], Encoder]:
 
 REGISTRY: dict[str, Callable[[], Encoder]] = {
     "qwen3-0.6b": _st("qwen3-0.6b", "Qwen/Qwen3-Embedding-0.6B", max_seq_length=256, query_prompt_name="query"),
+    # SciEmbed: 149M ModernBERT-base, 768-d (Matryoshka), 512 tokens, trained on citation contexts
+    "sciembed": _st("sciembed", "J0nasW/sciembed-full", max_seq_length=512),
     "hash-256": _hash(256),  # test encoder
     # "qwen3-4b": _st("qwen3-4b", "Qwen/Qwen3-Embedding-4B", query_prompt_name="query"),
     # "bge-m3": _st("bge-m3", "BAAI/bge-m3"),

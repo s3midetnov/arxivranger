@@ -13,8 +13,9 @@ class SentenceTransformerEncoder(Encoder):
         import torch
         from sentence_transformers import SentenceTransformer  # heavy import: keep lazy
 
-        # float32 by default: bf16/fp16 are very slow on CPU. Set EMBED_DTYPE=float16 on a GPU.
-        model_kwargs.setdefault("model_kwargs", {})["dtype"] = getattr(torch, os.environ.get("EMBED_DTYPE") or "float32")
+        # float32 on CPU (bf16/fp16 are very slow there); float16 on CUDA. Override with EMBED_DTYPE.
+        default_dtype = "float16" if torch.cuda.is_available() and os.environ.get("EMBED_DEVICE") != "cpu" else "float32"
+        model_kwargs.setdefault("model_kwargs", {})["dtype"] = getattr(torch, os.environ.get("EMBED_DTYPE") or default_dtype)
 
         self.name, self.model_id, self.query_prompt_name = name, model_id, query_prompt_name
         self.model = SentenceTransformer(model_id, device=os.environ.get("EMBED_DEVICE") or None, **model_kwargs)

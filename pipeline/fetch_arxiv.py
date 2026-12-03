@@ -164,12 +164,31 @@ def save(rows: list[dict], out_dir: Path) -> None:
         print(f"{path}: +{len(existing) - before} new, {len(existing)} total")
 
 
+def done_days(out_dir: Path) -> set[str]:
+    """Listing dates already stored (from the CSVs) or recorded as fetched-but-empty."""
+    days: set[str] = set()
+    marker = out_dir / "batches_done.txt"
+    if marker.exists():
+        days |= set(marker.read_text().split())
+    for path in sorted(out_dir.glob("arxiv_*.csv")):
+        with path.open(newline="", encoding="utf-8") as f:
+            days |= {r["announced"] for r in csv.DictReader(f) if r.get("announced")}
+    return days
+
+
+def mark_done(out_dir: Path, day: date) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "batches_done.txt").open("a") as f:
+        f.write(day.isoformat() + "\n")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--date", type=date.fromisoformat, help="listing date of one batch, YYYY-MM-DD")
     p.add_argument("--start", type=date.fromisoformat, help="range start, YYYY-MM-DD")
     p.add_argument("--end", type=date.fromisoformat, help="range end inclusive (default: start)")
     p.add_argument("--out-dir", type=Path, default=Path("data"))
+    p.add_argument("--skip-existing", action="store_true", help="skip batches that are already stored")
     a = p.parse_args()
 
     if a.start:
@@ -181,10 +200,12 @@ def main() -> None:
     if end < start:
         p.error("--end before --start")
 
+    skip = done_days(a.out_dir) if a.skip_existing else set()
     day = start
     while day <= end:
-        if day.weekday() < 5:
+        if day.weekday() < 5 and day.isoformat() not in skip:
             save(fetch_day(day), a.out_dir)  # write per batch: backfill survives interruption
+            mark_done(a.out_dir, day)
             time.sleep(DELAY)
         day += timedelta(days=1)
 

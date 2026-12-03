@@ -27,6 +27,13 @@ const state = {
   model: null,           // {encoder, w, b, n, pos, neg, trained_at}: p(like) = sigmoid(w·x + b)
 };
 
+// No zooming. The viewport meta + touch-action cover most browsers; iOS Safari ignores user-scalable=no,
+// so its pinch gestures are blocked explicitly, plus Ctrl/Cmd + wheel/keys on desktop.
+for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, (e) => e.preventDefault());
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && ["+", "=", "-", "0"].includes(e.key)) e.preventDefault(); });
+
 const $view = document.getElementById("view");
 const $status = document.getElementById("status");
 const $back = document.getElementById("back-btn");

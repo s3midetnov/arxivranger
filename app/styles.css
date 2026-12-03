@@ -1,7 +1,7 @@
 :root { --bg:#f1f5f9; --fg:#0f172a; --card:#fff; --muted:#64748b; --accent:#1d4ed8; --like:#16a34a; --nope:#dc2626; --super:#2563eb; --line:#e2e8f0; }
 @media (prefers-color-scheme: dark) { :root { --bg:#0f172a; --fg:#e2e8f0; --card:#1e293b; --muted:#94a3b8; --line:#334155; } }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; touch-action: pan-x pan-y; }  /* panning only: no pinch / double-tap zoom */
 body { display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, sans-serif; overscroll-behavior: none; }
 header { display: flex; gap: 10px; align-items: baseline; padding: calc(10px + env(safe-area-inset-top)) 16px 6px; }
 h1 { font-size: 18px; margin: 0; }

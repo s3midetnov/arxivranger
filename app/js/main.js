@@ -8,8 +8,9 @@ import { attachSwipe, fling } from "./swipe.js";
 const QUEUE_TARGET = 100;
 const QUEUE_LOW = 20;
 const LABEL = { like: "Like", dislike: "Dislike", superlike: "Super like", ignore: "Ignore" };
-// taste model training labels: ignore (swipe down) counts as 0, like dislike
-const Y = { like: 1, superlike: 1, dislike: 0, ignore: 0 };
+// taste model training targets (soft labels are fine for logistic regression):
+// dislike is the strongest negative, ignore (swipe down) is only mildly negative.
+const Y = { like: 1, superlike: 1, ignore: 0.25, dislike: 0 };
 const WEIGHT = { like: 1, superlike: 2, dislike: 1, ignore: 1 };
 const FEED_PAGE = 50;
 const MIN_LABELED = 8, MIN_PER_CLASS = 2;
@@ -44,7 +45,7 @@ function toRecord(article) {
 
 async function labeled() {
   const rows = (await getRated()).filter((r) => r.rating in Y && r.embeddings?.[ENCODER]);
-  const pos = rows.filter((r) => Y[r.rating]).length;
+  const pos = rows.filter((r) => Y[r.rating] >= 0.5).length;
   return { rows, pos, neg: rows.length - pos };
 }
 
@@ -144,7 +145,7 @@ function updateStatus() {
 function cardHtml(a, top) {
   const date = (a.published || "").slice(0, 10);
   return `<article class="card ${top ? "top" : "behind"}" data-id="${esc(a.id)}">
-    <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore">SKIP</span>
+    <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore">IGNORE</span>
     <div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}</div>
     <h2>${esc(a.title)}</h2>
     <div class="authors">${esc(a.authors)}</div>

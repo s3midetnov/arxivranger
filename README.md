@@ -27,5 +27,5 @@ Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt`
 ## Taste model (app)
 Each user gets a logistic regression `p(like) = σ(w·x + b)` over the paper embedding `x` (encoder set in
 `app/js/config.js`). `w`, `b` live in IndexedDB; each rated paper stores its vector so the model can be retrained
-any time. Labels: like = 1, super like = 1 (weight 2), dislike = 0, ignore = 0. Trains after ≥8 labelled papers
+any time. Labels: like = 1, super like = 1 (weight 2), dislike = 0, ignore = 0.25 (soft label: mildly negative). Trains after ≥8 labelled papers
 (≥2 per class), in a Web Worker.

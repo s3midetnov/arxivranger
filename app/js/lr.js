@@ -1,4 +1,4 @@
-// Per-user logistic regression: p(like | x) = sigmoid(w·x + b).
+// Per-user logistic regression: p(like | x) = sigmoid(w·x + b). Targets y may be soft, in [0, 1].
 // Full-batch Adam on weighted log-loss + L2 on w (bias unregularised). Warm-startable.
 export const DEFAULTS = { lambda: 1e-2, iters: 300, lr: 0.05 };
 
@@ -27,7 +27,7 @@ export function train({ X, y, sw, n, d, w0, b0 = 0, lambda = DEFAULTS.lambda, it
       const r = (sw[i] * (p - y[i])) / sumW;
       gb += r;
       for (let j = 0; j < d; j++) g[j] += r * X[o + j];
-      loss -= (sw[i] * (y[i] ? Math.log(p + 1e-12) : Math.log(1 - p + 1e-12))) / sumW;
+      loss -= (sw[i] * (y[i] * Math.log(p + 1e-12) + (1 - y[i]) * Math.log(1 - p + 1e-12))) / sumW;
     }
     const c1 = 1 - B1 ** t, c2 = 1 - B2 ** t;
     for (let j = 0; j < d; j++) {

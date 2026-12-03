@@ -40,7 +40,6 @@ FIELDS = [
     "id", "title", "abstract", "link", "pdf_link",
     "primary_category", "categories", "subcategories",
     "published", "updated", "authors", "announced",
-    "embedding",  # placeholder: JSON list of floats, filled by a later pipeline step
 ]
 
 
@@ -156,13 +155,10 @@ def save(rows: list[dict], out_dir: Path) -> None:
                 existing = {r["id"]: r for r in csv.DictReader(f)}
         before = len(existing)
         for r in new:
-            old = existing.get(r["id"])
-            # keep an already computed embedding when a paper is re-fetched
-            r["embedding"] = r.get("embedding") or (old or {}).get("embedding", "")
             existing[r["id"]] = r
         tmp = path.with_suffix(".tmp")
         with tmp.open("w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=FIELDS)
+            w = csv.DictWriter(f, fieldnames=FIELDS, extrasaction="ignore")
             w.writeheader()
             w.writerows(sorted(existing.values(), key=lambda r: r["published"]))
         tmp.replace(path)

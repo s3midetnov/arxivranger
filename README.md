@@ -7,3 +7,10 @@
   Deployed to GitHub Pages by `.github/workflows/pages.yml`.
 
 Local app: `python3 -m http.server --directory app` → http://localhost:8000
+
+## Embeddings
+`pipeline/embed.py` encodes every batch that lacks vectors, per encoder, into
+`data/embeddings/<encoder>/<listing-date>.npz` (`ids` + float16 `vectors`, L2-normalised) with a `meta.json`.
+Encoders are plugins: add one line to `pipeline/encoders/registry.py` (default: `qwen3-0.6b`) and run
+`python3 pipeline/embed.py --encoder <name>` or pass `encoders` to the workflow. Encoders never overwrite each other.
+Install: `pip3 install torch && pip3 install -r pipeline/requirements-embed.txt` (inside a venv).

@@ -1,0 +1,4 @@
+# CPU-only torch is installed separately in CI (see .github/workflows/arxiv.yml)
+numpy>=1.26
+sentence-transformers>=5.0
+transformers>=4.51   # Qwen3 support

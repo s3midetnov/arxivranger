@@ -88,5 +88,5 @@ button.link { border: 0; background: none; color: var(--accent); font-size: 14px
 .onb.center { text-align: center; padding-top: 12vh; }
 .onb.center .big { font-size: 64px; }
 .onb.center button { display: block; margin: 10px auto; }
-.menu-item { display: block; width: 100%; text-align: left; padding: 14px; margin: 8px 0; border: 1px solid var(--border, #cbd5e1); border-radius: 12px; background: none; color: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
+.menu-item { display: block; width: 100%; text-align: left; padding: 14px; margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: none; color: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
 .menu-item small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }

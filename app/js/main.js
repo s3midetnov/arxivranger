@@ -215,8 +215,11 @@ function showBack() {
 }
 
 /* ---------- views ---------- */
+const shortDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en", { month: "short", day: "numeric" });
+
 function updateStatus() {
-  const b = state.latestDate ? `batch ${state.latestDate} · ` : "";
+  // the batch date only matters in Latest; short ("Dec 3") so it always fits a phone header
+  const b = state.tab === "latest" && state.latestDate ? `${shortDate(state.latestDate)} · ` : "";
   $status.textContent = `${b}${state.ratings.size} rated${state.model ? " · model on" : ""}`;
 }
 
@@ -400,6 +403,7 @@ async function renderOnboarding() {
     onboardingNav(step, 0);
     $view.querySelector("#onb-next").onclick = async () => {
       await setSetting("onboarded", true);  // never show the setup again
+      if (state.latestDate) await setSetting("seenBatch", state.latestDate);
       state.onbStep = 2;
       render();
     };
@@ -417,9 +421,32 @@ async function renderOnboarding() {
   }
 }
 
+function renderNewBatch() {
+  $view.innerHTML = `<div class="onb center"><div class="big">📬</div><h2>New batch dropped!</h2>
+    <p>Fresh arXiv papers from <b>${esc(shortDate(state.latestDate))}</b> are in, ranked for you.</p>
+    <button class="primary" data-go="latest">Open Latest batch →</button>
+    <button class="link" data-go="explore">Not now</button></div>`;
+  $view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; render(); }));
+}
+
+function showSettingsMenu() {
+  if (document.querySelector(".sheet-bg")) return;
+  const el = document.createElement("div");
+  el.className = "sheet-bg";
+  el.innerHTML = `<div class="sheet"><h2>Settings</h2>
+    <button class="menu-item" data-open="topics">Topics &amp; subtopics<small>Choose which arXiv sections you follow</small></button>
+    <button class="close">Close</button></div>`;
+  el.addEventListener("click", (e) => {
+    if (e.target === el || e.target.classList.contains("close")) el.remove();
+    const o = e.target.closest("[data-open]");
+    if (o) { el.remove(); state.tab = "settings"; render(); }  // "settings" tab = the topics page
+  });
+  document.body.append(el);
+}
+
 function renderIntro() {
   $view.innerHTML = `<div class="onb"><h2>About ArxivRanger</h2>${introHtml()}
-    <button class="primary" id="intro-close">Back to settings</button></div>`;
+    <button class="primary" id="intro-close">Back</button></div>`;
   $view.querySelector("#intro-close").onclick = () => { state.tab = "settings"; render(); };
 }
 
@@ -453,7 +480,7 @@ async function renderSettings() {
 async function render() {
   $view.onchange = null;
   $back.hidden = true;  // shown by renderDeck on the two swipe tabs
-  document.body.classList.toggle("onboarding", state.tab === "onboarding");  // hides nav + header icons
+  document.body.classList.toggle("onboarding", state.tab === "onboarding" || state.tab === "newbatch");  // hides nav + header icons
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
   updateStatus();
   if (state.tab === "latest" || state.tab === "explore") {
@@ -467,11 +494,13 @@ async function render() {
     renderDeck();
   } else if (state.tab === "onboarding") await renderOnboarding();
   else if (state.tab === "intro") renderIntro();
+  else if (state.tab === "newbatch") renderNewBatch();
   else if (state.tab === "library") await renderLibrary();
   else await renderSettings();
 }
 
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#open-settings")) return showSettingsMenu();
   const t = e.target.closest("[data-tab]");
   if (t) { state.tab = t.dataset.tab; render(); }
 });
@@ -488,6 +517,10 @@ document.addEventListener("keydown", (e) => {
   // first run: welcome -> choose topics -> ready (shown once; flag is set when topics are confirmed)
   if (!(await getSetting("onboarded", false))) state.tab = "onboarding";
   state.latestDate = await state.source.latestDate().catch(() => null);
+  // returning user, batch they haven't seen yet: "new batch" splash instead of the last tab
+  const seen = await getSetting("seenBatch", null);
+  if (state.tab !== "onboarding" && state.latestDate && seen !== state.latestDate) state.tab = "newbatch";
+  if (state.latestDate) setSetting("seenBatch", state.latestDate).catch(() => {});
   render();
   trainSoon();  // pick up any changes in labels since the last session (e.g. ignore now counts as 0)
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

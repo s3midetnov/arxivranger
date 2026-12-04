@@ -250,7 +250,12 @@ function showSheet(a) {
     <div class="chips">${a.categories.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
     <p><a href="${esc(a.link)}" target="_blank" rel="noopener">arXiv page</a> · <a href="${esc(a.pdf_link)}" target="_blank" rel="noopener">PDF</a></p>
     <button class="close">Close</button></div>`;
-  el.addEventListener("click", (e) => { if (e.target === el || e.target.classList.contains("close")) el.remove(); });
+  el.addEventListener("click", (e) => {
+    // close: backdrop, Close button, or a second tap on the text (links and text selection don't count)
+    if (e.target.closest("a")) return;
+    if (String(getSelection())) return;
+    el.remove();
+  });
   document.body.append(el);
   math(el);
 }

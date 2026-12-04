@@ -90,3 +90,14 @@ button.link { border: 0; background: none; color: var(--accent); font-size: 14px
 .onb.center button { display: block; margin: 10px auto; }
 .menu-item { display: block; width: 100%; text-align: left; padding: 14px; margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: none; color: inherit; font-size: 16px; font-weight: 600; cursor: pointer; }
 .menu-item small { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }
+
+.fav { position: absolute; top: 10px; right: 10px; z-index: 5; width: 38px; height: 38px; border: 0; border-radius: 50%; background: none; font-size: 26px; line-height: 1; color: var(--muted); opacity: .6; cursor: pointer; padding: 0; }
+.fav.on { color: #eab308; opacity: 1; }
+.card .meta { padding-right: 40px; }
+.sheet { position: relative; } .sheet h2 { padding-right: 36px; }
+.item-top { display: flex; align-items: flex-start; gap: 6px; } .item-top a { flex: 1; }
+.item .fav { position: static; flex: none; width: 34px; height: 34px; }
+.hub { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 16px; max-width: 560px; width: 100%; margin: 0 auto; }
+.hub-btn { flex: 1; border: 0; border-radius: 18px; background: var(--accent); color: #fff; font-size: 22px; font-weight: 700; cursor: pointer; padding: 16px; }
+.hub-btn.alt { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
+.hub-btn small { display: block; font-size: 14px; font-weight: 400; opacity: .85; margin-top: 6px; }

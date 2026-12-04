@@ -21,6 +21,8 @@ const state = {
   onbStep: 0,            // onboarding slide: 0 welcome, 1 topics, 2 ready
   categories: [],        // user setting: selected category codes, e.g. "cs.LG"
   ratings: new Map(),    // id -> rating, for every rated paper
+  favs: new Map(),       // id -> article record (favourite articles, stored in settings "favs")
+  hub: true,             // Latest tab shows the two-button hub until the user opens the deck
   tab: "latest",         // latest | explore | library | settings | intro | onboarding
   libFilter: "all",
   error: null,
@@ -223,6 +225,16 @@ function updateStatus() {
   $status.textContent = `${b}${state.ratings.size} rated${state.model ? " · model on" : ""}`;
 }
 
+const starBtn = (id) => `<button class="fav ${state.favs.has(id) ? "on" : ""}" data-fav="${esc(id)}" title="Favourite" aria-label="Favourite">★</button>`;
+
+async function toggleFav(article) {
+  const { vec, embeddings, ...rec } = article;
+  if (state.favs.has(rec.id)) state.favs.delete(rec.id);
+  else state.favs.set(rec.id, { ...rec, faved_at: new Date().toISOString() });
+  await setSetting("favs", [...state.favs.values()]);
+  document.querySelectorAll(`.fav[data-fav="${CSS.escape(rec.id)}"]`).forEach((b) => b.classList.toggle("on", state.favs.has(rec.id)));
+}
+
 function cardHtml(a, role, isLatest) {  // role: top | b1 | b2 (cards peeking out behind the top one)
   const date = (a.published || "").slice(0, 10);
   const p = isLatest ? score(a) : null;  // no score in Explore: avoid anchoring the labels
@@ -231,7 +243,7 @@ function cardHtml(a, role, isLatest) {  // role: top | b1 | b2 (cards peeking ou
     (r ? ` · <span class="badge">✓ ${esc(LABEL[r])}</span>` : "");
   return `<article class="card ${role === "top" ? "top" : `behind ${role}`}" data-id="${esc(a.id)}">
     <span class="stamp like">LIKE</span><span class="stamp dislike">NOPE</span><span class="stamp superlike">SUPER</span><span class="stamp ignore ${isLatest ? "next" : ""}">${isLatest ? "NEXT" : "IGNORE"}</span>
-    <div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}${match}</div>
+    ${starBtn(a.id)}<div class="meta">${esc(a.primary_category)} · ${esc(a.batch || date)}${match}</div>
     <h2>${esc(a.title)}</h2>
     <div class="authors">${esc(a.authors)}</div>
     <p class="abstract">${esc(a.abstract)}</p>
@@ -244,7 +256,7 @@ function showSheet(a) {
   const el = document.createElement("div");
   el.className = "sheet-bg";
   el.innerHTML = `<div class="sheet">
-    <h2>${esc(a.title)}</h2>
+    ${starBtn(a.id)}<h2>${esc(a.title)}</h2>
     <div class="authors">${esc(a.authors)}</div>
     <p>${esc(a.abstract)}</p>
     <div class="chips">${a.categories.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
@@ -252,6 +264,8 @@ function showSheet(a) {
     <button class="close">Close</button></div>`;
   el.addEventListener("click", (e) => {
     // close: backdrop, Close button, or a second tap on the text (links and text selection don't count)
+    const f = e.target.closest(".fav");
+    if (f) return void toggleFav(a);
     if (e.target.closest("a")) return;
     if (String(getSelection())) return;
     el.remove();
@@ -290,6 +304,9 @@ function renderDeck() {
     <div class="left">${latest ? `card ${ring.i + 1} of ${n}` : ""}</div>`;
   math($view.querySelector(".deck"));
   attachSwipe($view.querySelector(".card.top"), { onDecision: decide, onTap: () => showSheet(top) });
+  const fav = $view.querySelector(".card.top .fav");
+  fav.addEventListener("pointerdown", (e) => e.stopPropagation());  // don't start a swipe / open details
+  fav.addEventListener("click", (e) => { e.stopPropagation(); toggleFav(top); });
   $view.querySelector("#b-dislike").onclick = () => decide("dislike");
   $view.querySelector("#b-ignore").onclick = () => decide("ignore");
   $view.querySelector("#b-super").onclick = () => decide("superlike");
@@ -431,7 +448,7 @@ function renderNewBatch() {
     <p>Fresh arXiv papers from <b>${esc(shortDate(state.latestDate))}</b> are in, ranked for you.</p>
     <button class="primary" data-go="latest">Open Latest batch →</button>
     <button class="link" data-go="explore">Not now</button></div>`;
-  $view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; render(); }));
+  $view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; state.hub = false; render(); }));
 }
 
 function showSettingsMenu() {
@@ -440,13 +457,57 @@ function showSettingsMenu() {
   el.className = "sheet-bg";
   el.innerHTML = `<div class="sheet"><h2>Settings</h2>
     <button class="menu-item" data-open="topics">Topics &amp; subtopics<small>Choose which arXiv sections you follow</small></button>
+    <button class="menu-item" data-open="favs">Favourite articles ★<small>${state.favs.size} saved</small></button>
     <button class="close">Close</button></div>`;
   el.addEventListener("click", (e) => {
     if (e.target === el || e.target.classList.contains("close")) el.remove();
     const o = e.target.closest("[data-open]");
-    if (o) { el.remove(); state.tab = "settings"; render(); }  // "settings" tab = the topics page
+    if (o) { el.remove(); state.tab = o.dataset.open === "favs" ? "favs" : "settings"; render(); }  // "settings" tab = the topics page
   });
   document.body.append(el);
+}
+
+async function renderHub() {
+  const liked = await likedFromLatest();
+  $view.innerHTML = `<div class="hub">
+    <button class="hub-btn" id="hub-latest">Go to the latest batch<small>${state.latestDate ? esc(shortDate(state.latestDate)) + " · swipe through it" : "swipe through it"}</small></button>
+    <button class="hub-btn alt" id="hub-liked">Liked from the latest batch<small>${liked.length} article${liked.length === 1 ? "" : "s"}</small></button>
+  </div>`;
+  $view.querySelector("#hub-latest").onclick = () => { state.hub = false; render(); };
+  $view.querySelector("#hub-liked").onclick = () => { state.tab = "likedbatch"; render(); };
+}
+
+async function likedFromLatest() {
+  return (await getRated()).filter((r) => (r.rating === "like" || r.rating === "superlike") && r.batch === state.latestDate)
+    .sort((a, b) => b.rated_at.localeCompare(a.rated_at));
+}
+
+function listHtml(items, extra = (a) => "") {
+  return items.map((a) => `<div class="item" data-id="${esc(a.id)}">
+    <div class="item-top"><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>${starBtn(a.id)}</div>
+    <div class="meta">${esc(a.primary_category)} · ${esc(extra(a))}</div></div>`).join("");
+}
+
+function bindStars(items) {
+  $view.querySelectorAll(".item .fav").forEach((b) => (b.onclick = () => toggleFav(items.find((a) => a.id === b.dataset.fav))));
+}
+
+async function renderLikedBatch() {
+  const items = await likedFromLatest();
+  $view.innerHTML = `<div class="page"><button class="link" id="lb-back">← Latest</button>
+    <h2>Liked from the latest batch${state.latestDate ? ` (${esc(shortDate(state.latestDate))})` : ""}</h2>
+    ${listHtml(items, (a) => `${a.rating === "superlike" ? "★ super liked" : "liked"}`) || `<p class="empty">Nothing liked yet. Swipe right on papers in the latest batch.</p>`}</div>`;
+  $view.querySelector("#lb-back").onclick = () => { state.tab = "latest"; state.hub = true; render(); };
+  bindStars(items);
+  math($view);
+}
+
+async function renderFavs() {
+  const items = [...state.favs.values()].sort((a, b) => b.faved_at.localeCompare(a.faved_at));
+  $view.innerHTML = `<div class="page"><h2>Favourite articles</h2>
+    ${listHtml(items, (a) => `saved ${(a.faved_at || "").slice(0, 10)}`) || `<p class="empty">No favourites yet. Tap the ★ on a paper to save it here.</p>`}</div>`;
+  bindStars(items);
+  math($view);
 }
 
 function renderIntro() {
@@ -488,7 +549,10 @@ async function render() {
   document.body.classList.toggle("onboarding", state.tab === "onboarding" || state.tab === "newbatch");  // hides nav + header icons
   document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
   updateStatus();
-  if (state.tab === "latest" || state.tab === "explore") {
+  if (state.tab === "latest" && state.hub) await renderHub();
+  else if (state.tab === "likedbatch") await renderLikedBatch();
+  else if (state.tab === "favs") await renderFavs();
+  else if (state.tab === "latest" || state.tab === "explore") {
     const latest = state.tab === "latest", d = decks.explore;
     if (latest ? ring.stale : d.stale || !d.queue.length) {
       $view.innerHTML = `<div class="empty">Loading…</div>`;
@@ -507,16 +571,17 @@ async function render() {
 document.addEventListener("click", (e) => {
   if (e.target.closest("#open-settings")) return showSettingsMenu();
   const t = e.target.closest("[data-tab]");
-  if (t) { state.tab = t.dataset.tab; render(); }
+  if (t) { if (t.dataset.tab === "latest") state.hub = true; state.tab = t.dataset.tab; render(); }
 });
 document.addEventListener("keydown", (e) => {
-  if (!["latest", "explore"].includes(state.tab) || document.querySelector(".sheet-bg")) return;
+  if (!["latest", "explore"].includes(state.tab) || (state.tab === "latest" && state.hub) || document.querySelector(".sheet-bg")) return;
   const dir = { ArrowRight: "like", ArrowLeft: "dislike", ArrowUp: "superlike", ArrowDown: "ignore" }[e.key];
   if (dir) { e.preventDefault(); decide(dir); }
 });
 
 (async function init() {
   state.categories = await getSetting("categories", []);
+  state.favs = new Map((await getSetting("favs", [])).map((a) => [a.id, a]));
   state.ratings = new Map((await getRated()).map((r) => [r.id, r.rating]));
   state.model = await getSetting(`model:${ENCODER}`, null);
   // first run: welcome -> choose topics -> ready (shown once; flag is set when topics are confirmed)

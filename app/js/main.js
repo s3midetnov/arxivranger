@@ -348,7 +348,8 @@ async function renderLibrary() {
 
 /* ---------- category tree (settings + onboarding) ---------- */
 function treeHtml(tree, sel) {
-  return Object.entries(tree).map(([g, { title, subs }]) => {
+  const tools = `<div class="tree-tools"><button class="link" data-all="1">Select all</button><button class="link" data-all="0">Clear all</button></div>`;
+  return tools + Object.entries(tree).map(([g, { title, subs }]) => {
     const codes = Object.keys(subs).sort();
     const n = codes.filter((c) => sel.has(c)).length;
     return `<details ${n ? "open" : ""}><summary><label><input type="checkbox" data-group="${esc(g)}"> ${esc(title)}</label> <small class="cnt"></small></summary>
@@ -370,14 +371,23 @@ function refreshTree(root) {
 
 function bindTree(root, onChange) {
   refreshTree(root);
-  root.onchange = async (e) => {
-    const t = e.target;
-    if (t.dataset.group) root.querySelectorAll(`[data-in="${CSS.escape(t.dataset.group)}"]`).forEach((b) => (b.checked = t.checked));
+  const save = async () => {
     refreshTree(root);
     state.categories = [...root.querySelectorAll("[data-code]:checked")].map((b) => b.dataset.code);
     markStale();
     await setSetting("categories", state.categories);
     onChange?.();
+  };
+  root.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.group) root.querySelectorAll(`[data-in="${CSS.escape(t.dataset.group)}"]`).forEach((b) => (b.checked = t.checked));
+    return save();
+  };
+  root.onclick = (e) => {
+    const b = e.target.closest("[data-all]");
+    if (!b) return;
+    root.querySelectorAll("[data-code]").forEach((c) => (c.checked = b.dataset.all === "1"));
+    return save();
   };
 }
 
@@ -415,11 +425,11 @@ async function renderOnboarding() {
     const tree = await loadTree();
     $view.innerHTML = `<div class="onb tree"><h2>Choose your topics</h2>
       <p class="note">Pick the arXiv topics and subtopics you want to follow. You can change this at any time
-      later in ⚙ Settings. Leave everything unchecked to see all papers.</p>
+      later in ⚙ Settings. Nothing selected means no papers.</p>
       <div id="tree">${treeHtml(tree, new Set(state.categories))}</div>
       <div class="onb-footer"><button class="link" id="onb-back">← Back</button>
         <span id="onb-count"></span><button class="primary" id="onb-next">Continue →</button></div></div>`;
-    const count = () => { $view.querySelector("#onb-count").textContent = state.categories.length ? `${state.categories.length} selected` : "all topics"; };
+    const count = () => { $view.querySelector("#onb-count").textContent = state.categories.length ? `${state.categories.length} selected` : "none: you will see no papers"; };
     count();
     bindTree($view.querySelector("#tree"), count);
     onboardingNav(step, 0);
@@ -431,7 +441,7 @@ async function renderOnboarding() {
     };
   } else {
     $view.innerHTML = `<div class="onb"><h2>You're all set! 🎉</h2>
-      <p>You follow ${state.categories.length ? `${state.categories.length} topic${state.categories.length > 1 ? "s" : ""}` : "all topics"}.
+      <p>You follow ${state.categories.length ? `${state.categories.length} topic${state.categories.length > 1 ? "s" : ""}` : "no topics yet (you will see no papers)"}.
       You can change them any time in ⚙ Settings, and re-read the introduction there too.</p>
       <p>The more you swipe, the better the ranking gets. Where do you want to start?</p>
       <div class="two">
@@ -527,7 +537,7 @@ async function renderSettings() {
       : `Needs ≥${MIN_LABELED} rated papers with ≥${MIN_PER_CLASS} likes and ≥${MIN_PER_CLASS} dislikes/ignores (now ${lab.rows.length}: ${lab.pos} likes, ${lab.neg} dislikes/ignores). Until then Latest is in random order.`;
   $view.innerHTML = `<div class="page">
     <button id="show-intro" class="link">ⓘ Show introduction</button>
-    <p class="note">Pick the topics you care about. Nothing selected = everything.</p>
+    <p class="note">Pick the topics you care about. Nothing selected = no papers.</p>
     <div id="tree">${treeHtml(tree, new Set(state.categories))}</div>
     <div class="model"><b>Taste model</b> · ${esc(ENCODER)}<br>${modelHtml}<br>
       <button id="m-retrain">Retrain</button><button id="m-reset">Reset</button></div>

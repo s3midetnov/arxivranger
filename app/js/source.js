@@ -4,7 +4,7 @@
 import { ENCODER } from "./config.js";
 import { f16ToF32 } from "./vectors.js";
 
-const matches = (p, wanted) => wanted.size === 0 || p.categories.some((c) => wanted.has(c));
+const matches = (p, wanted) => p.categories.some((c) => wanted.has(c));
 
 export class BatchSource {
   manifest = null;

@@ -101,3 +101,4 @@ button.link { border: 0; background: none; color: var(--accent); font-size: 14px
 .hub-btn { flex: 1; border: 0; border-radius: 18px; background: var(--accent); color: #fff; font-size: 22px; font-weight: 700; cursor: pointer; padding: 16px; }
 .hub-btn.alt { background: var(--card); color: var(--fg); border: 1px solid var(--line); }
 .hub-btn small { display: block; font-size: 14px; font-weight: 400; opacity: .85; margin-top: 6px; }
+.tree-tools { display: flex; gap: 18px; margin: 4px 0 8px; }

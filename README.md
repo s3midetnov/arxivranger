@@ -41,3 +41,9 @@ any time. Labels: like = 1, super like = 1 (weight 2), dislike = 0, ignore = 0.2
 ## LaTeX
 Titles/abstracts are rendered with KaTeX (`app/vendor/katex`, vendored so it works offline): `$..$`, `$$..$$`,
 `\(..\)`, `\[..\]`. Unsupported TeX (mostly paper-specific macros such as `\calL`) stays visible as grey plain text.
+
+## Accounts, backup and migration
+- **Optional Google sign-in** (bearer-token sessions from `server/`, FastAPI + SQLite): `docs/google-auth-setup.md`, deploy and backups in `docs/server.md`. Off until `GOOGLE_CLIENT_ID` and `API_BASE` are set in `app/js/config.js`.
+- **Settings -> Backup & data:** full export/import of everything stored on the device, and "Erase data on this device".
+- **Moving to a custom domain later without data loss:** `docs/migration.md`.
+- A CSP `<meta>` in `app/index.html` restricts scripts to our own files and Google Identity Services.

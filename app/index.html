@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <!-- CSP. GIS needs the accounts.google.com/gsi entries. connect-src must list the API origin (config.js API_BASE);
+       the https://arxivranger-api.fly.dev below is a placeholder until the server is deployed. 'unsafe-inline' is for
+       style attributes only (KaTeX); there is no inline script anywhere and no eval. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' https://accounts.google.com/gsi/ https://arxivranger-api.fly.dev; frame-src https://accounts.google.com/gsi/; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ArxivRanger</title>
   <meta name="theme-color" content="#1d4ed8">
   <link rel="manifest" href="manifest.webmanifest">

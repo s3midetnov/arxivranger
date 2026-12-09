@@ -4,3 +4,8 @@ venv/
 *.tmp
 backfill_data/
 venv/
+oai_raw/
+server/.env
+*.db
+*.db-wal
+*.db-shm

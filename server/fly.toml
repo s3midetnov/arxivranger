@@ -1,0 +1,28 @@
+# Fly.io config. Change `app` to your own unique name, then: fly launch --no-deploy --copy-config; fly volumes create data --size 1; fly deploy
+app = "arxivranger-api"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  DB_PATH = "/data/arxivranger.db"
+  # secrets-free settings; set the real values with: fly secrets set GOOGLE_CLIENT_ID=... ALLOWED_ORIGINS=...
+
+[mounts]
+  source = "data"
+  destination = "/data"
+  snapshot_retention = 14   # days of automatic daily volume snapshots (backup #1)
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  path = "/healthz"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "10s"

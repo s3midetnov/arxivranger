@@ -29,3 +29,16 @@ rsync -avz --progress user@host:arxivranger/backfill_data/ ./backfill_data/
 * **Output** in `backfill_data/`: `arxiv_YYYY-MM.csv` (all text + categories) and
   `embeddings/<encoder>/<date>.npz` (`ids`, float16 `vectors`).
 * **Keep it out of git**: 2 years is a few GB. `backfill_data/` is in `.gitignore`.
+
+## Older papers of one field (e.g. all of math) via OAI-PMH
+
+arXiv asks for bulk metadata to come through OAI-PMH, not the search API. `fetch_oai.py` harvests one set
+(default `math`) into `oai_raw/<set>.jsonl`, then adds the papers older than the backfill
+to `backfill_data/` with the same columns and text cleaning as the API path, so their vectors are comparable.
+
+```bash
+python3 pipeline/fetch_oai.py harvest      # resumable; a few hours for math
+python3 pipeline/fetch_oai.py check        # overlap with the API backfill must be ~100% identical;
+                                           # also shows whether papers only cross-listed to math are in the set
+python3 pipeline/fetch_oai.py import       # prints the backfill.py --skip-fetch command that embeds them
+```

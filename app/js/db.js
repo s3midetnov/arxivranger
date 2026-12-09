@@ -35,3 +35,9 @@ export const rateArticle = (article, rating) =>
 export const unrateArticle = (id) => tx("articles", "readwrite", (s) => s.delete(id));
 export const getRated = async () => (await tx("articles", "readonly", (s) => s.getAll())) ?? [];
 export const getRatedIds = async () => new Set((await tx("articles", "readonly", (s) => s.getAllKeys())) ?? []);
+
+// --- bulk helpers for backup / import / erase (auth:* settings are never part of these) ---
+export const getAllSettings = async () => (await tx("settings", "readonly", (s) => s.getAll())) ?? [];
+export const deleteSetting = (key) => tx("settings", "readwrite", (s) => s.delete(key));
+export const putArticle = (record) => tx("articles", "readwrite", (s) => s.put(record));
+export const clearArticles = () => tx("articles", "readwrite", (s) => s.clear());

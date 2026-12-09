@@ -9,7 +9,7 @@ class SentenceTransformerEncoder(Encoder):
     """Any model loadable with sentence-transformers (Qwen3-Embedding, BGE, E5, ...)."""
 
     def __init__(self, name: str, model_id: str, max_seq_length: int = 256,
-                 query_prompt_name: str | None = None, **model_kwargs):
+                 query_prompt_name: str | None = None, revision: str | None = None, **model_kwargs):
         import torch
         from sentence_transformers import SentenceTransformer  # heavy import: keep lazy
 
@@ -20,8 +20,9 @@ class SentenceTransformerEncoder(Encoder):
         default_dtype = "float16" if on_cuda and torch.cuda.get_device_capability()[0] >= 7 else "float32"
         model_kwargs.setdefault("model_kwargs", {})["dtype"] = getattr(torch, os.environ.get("EMBED_DTYPE") or default_dtype)
 
-        self.name, self.model_id, self.query_prompt_name = name, model_id, query_prompt_name
-        self.model = SentenceTransformer(model_id, device=os.environ.get("EMBED_DEVICE") or None, **model_kwargs)
+        self.name, self.model_id, self.query_prompt_name, self.revision = name, model_id, query_prompt_name, revision
+        self.model = SentenceTransformer(model_id, revision=revision, device=os.environ.get("EMBED_DEVICE") or None,
+                                         **model_kwargs)
         self.model.max_seq_length = max_seq_length
         self.max_seq_length = max_seq_length
         self.dim = self.model.get_sentence_embedding_dimension()  # (renamed get_embedding_dimension in newer versions)
@@ -38,4 +39,5 @@ class SentenceTransformerEncoder(Encoder):
         return self._encode(texts, batch_size, **kw)
 
     def describe(self):
-        return {**super().describe(), "model_id": self.model_id, "max_seq_length": self.max_seq_length}
+        return {**super().describe(), "model_id": self.model_id, "revision": self.revision,
+                "max_seq_length": self.max_seq_length}

@@ -5,6 +5,8 @@ import { ENCODER } from "./config.js";
 import { train, predict } from "./lr.js";
 import { buildTree } from "./taxonomy.js";
 import { attachSwipe, fling } from "./swipe.js";
+import { authConfigured, getUser, onAuthChange, initAuth, renderSignInButton, signOut } from "./auth.js";
+import { downloadBackup, parseBackup, applyBackup, eraseLocalData } from "./backup.js";
 
 const QUEUE_TARGET = 100;
 const QUEUE_LOW = 20;
@@ -54,6 +56,8 @@ function math(el) {
 const $view = document.getElementById("view");
 const $status = document.getElementById("status");
 const $back = document.getElementById("back-btn");
+// Links come from the exported batches (arXiv): only http(s) URLs may end up in href/src, whatever the data says.
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u ?? "")) ? String(u) : "#");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /* ---------- taste model (per-user logistic regression) ---------- */
@@ -260,7 +264,7 @@ function showSheet(a) {
     <div class="authors">${esc(a.authors)}</div>
     <p>${esc(a.abstract)}</p>
     <div class="chips">${a.categories.map((c) => `<span class="chip">${esc(c)}</span>`).join("")}</div>
-    <p><a href="${esc(a.link)}" target="_blank" rel="noopener">arXiv page</a> · <a href="${esc(a.pdf_link)}" target="_blank" rel="noopener">PDF</a></p>
+    <p><a href="${esc(safeUrl(a.link))}" target="_blank" rel="noopener">arXiv page</a> · <a href="${esc(safeUrl(a.pdf_link))}" target="_blank" rel="noopener">PDF</a></p>
     <button class="close">Close</button></div>`;
   el.addEventListener("click", (e) => {
     // close: backdrop, Close button, or a second tap on the text (links and text selection don't count)
@@ -320,9 +324,9 @@ async function renderLibrary() {
     .map((f) => `<button class="${f === state.libFilter ? "active" : ""}" data-filter="${f}">${f === "all" ? "All" : LABEL[f]} (${f === "all" ? all.length : all.filter((a) => a.rating === f).length})</button>`).join("");
   $view.innerHTML = `<div class="page">
     <div class="filters">${filters}</div>
-    <button id="export">Export JSON</button>
+    <button id="export">Export ratings only (JSON)</button>
     ${shown.map((a) => `<div class="item" data-id="${esc(a.id)}">
-        <a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>
+        <a href="${esc(safeUrl(a.link))}" target="_blank" rel="noopener">${esc(a.title)}</a>
         <div class="meta">${esc(a.primary_category)} · rated ${esc(a.rated_at.slice(0, 10))}</div>
         <div class="rate">${["superlike", "like", "dislike", "ignore"].map((r) => `<button data-rate="${r}" class="${a.rating === r ? "active" : ""}">${LABEL[r]}</button>`).join("")}<button data-rate="none">Remove</button></div>
       </div>`).join("") || `<p class="empty">Nothing here yet.</p>`}
@@ -461,6 +465,12 @@ function renderNewBatch() {
   $view.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { state.tab = b.dataset.go; state.hub = false; render(); }));
 }
 
+function toast(msg) {
+  const t = Object.assign(document.createElement("div"), { className: "toast", textContent: msg });
+  document.body.append(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
 function showSettingsMenu() {
   if (document.querySelector(".sheet-bg")) return;
   const el = document.createElement("div");
@@ -468,11 +478,13 @@ function showSettingsMenu() {
   el.innerHTML = `<div class="sheet"><h2>Settings</h2>
     <button class="menu-item" data-open="topics">Topics &amp; subtopics<small>Choose which arXiv sections you follow</small></button>
     <button class="menu-item" data-open="favs">Favourite articles ★<small>${state.favs.size} saved</small></button>
+    <button class="menu-item" data-open="account">Account<small>${getUser() ? esc(getUser().name || getUser().email) : "Optional: sign in with Google"}</small></button>
+    <button class="menu-item" data-open="backup">Backup &amp; data<small>Full backup, restore, erase this device</small></button>
     <button class="close">Close</button></div>`;
   el.addEventListener("click", (e) => {
     if (e.target === el || e.target.classList.contains("close")) el.remove();
     const o = e.target.closest("[data-open]");
-    if (o) { el.remove(); state.tab = o.dataset.open === "favs" ? "favs" : "settings"; render(); }  // "settings" tab = the topics page
+    if (o) { el.remove(); state.tab = { favs: "favs", account: "account", backup: "backup" }[o.dataset.open] ?? "settings"; render(); }  // "settings" tab = the topics page
   });
   document.body.append(el);
 }
@@ -494,7 +506,7 @@ async function likedFromLatest() {
 
 function listHtml(items, extra = (a) => "") {
   return items.map((a) => `<div class="item" data-id="${esc(a.id)}">
-    <div class="item-top"><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.title)}</a>${starBtn(a.id)}</div>
+    <div class="item-top"><a href="${esc(safeUrl(a.link))}" target="_blank" rel="noopener">${esc(a.title)}</a>${starBtn(a.id)}</div>
     <div class="meta">${esc(a.primary_category)} · ${esc(extra(a))}</div></div>`).join("");
 }
 
@@ -518,6 +530,76 @@ async function renderFavs() {
     ${listHtml(items, (a) => `saved ${(a.faved_at || "").slice(0, 10)}`) || `<p class="empty">No favourites yet. Tap the ★ on a paper to save it here.</p>`}</div>`;
   bindStars(items);
   math($view);
+}
+
+function renderAccount() {
+  const u = getUser();
+  let body;
+  if (!authConfigured()) {
+    body = `<p class="note">Sign-in is not set up for this copy of the app. Everything works without it.</p>`;
+  } else if (u) {
+    const avatar = /^https:\/\//i.test(u.avatar_url || "") ? `<img class="avatar" src="${esc(u.avatar_url)}" alt="" referrerpolicy="no-referrer">` : "";
+    body = `<div class="account">${avatar}<div><b>${esc(u.name || "Signed in")}</b><br><span class="meta">${esc(u.email || "")}</span></div></div>
+      <button id="sign-out">Sign out</button>
+      <p class="note">Signing out never deletes anything on this device. Your ratings and model stay here.</p>`;
+  } else {
+    body = `<p class="note">Sign in with Google to get ready for syncing between your devices. Optional: the app is fully usable without it,
+      and nothing changes on this device when you sign in.</p><div id="gis"></div><p class="note" id="auth-msg"></p>`;
+  }
+  $view.innerHTML = `<div class="page"><h2>Account</h2>${body}</div>`;
+  $view.querySelector("#sign-out")?.addEventListener("click", async () => { await signOut(); toast("Signed out. Your data on this device is untouched."); });
+  const g = $view.querySelector("#gis");
+  if (g) renderSignInButton(g, (m) => { const el = $view.querySelector("#auth-msg"); if (el) el.textContent = m; toast(m); });
+}
+
+const confirmSheet = (html, buttons) => new Promise((resolve) => {
+  const el = document.createElement("div");
+  el.className = "sheet-bg";
+  el.innerHTML = `<div class="sheet confirm">${html}<div class="confirm-btns">${buttons.map(([v, label, cls]) => `<button class="${cls || ""}" data-v="${v}">${label}</button>`).join("")}</div></div>`;
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (b || e.target === el) { el.remove(); resolve(b ? b.dataset.v : "cancel"); }
+  });
+  document.body.append(el);
+});
+
+async function renderBackup() {
+  $view.innerHTML = `<div class="page"><h2>Backup &amp; data</h2>
+    <p class="note">A full backup is one file with your ratings (with their embeddings), favourites, topics and the taste model. Sign-in data is never included.
+      Use it to move to another device or browser, or before the app moves to a new address.</p>
+    <button class="primary" id="bk-export">Export data (full backup)</button>
+    <button class="primary alt" id="bk-import">Import data…</button>
+    <input type="file" id="bk-file" accept="application/json,.json" hidden>
+    <p class="note" id="bk-msg"></p>
+    <h3>Danger zone</h3>
+    <button class="danger" id="bk-erase">Erase data on this device</button></div>`;
+  $view.querySelector("#bk-export").onclick = async () => { try { await downloadBackup(); toast("Backup downloaded."); } catch (e) { toast(`Export failed: ${e.message}`); } };
+  const file = $view.querySelector("#bk-file");
+  $view.querySelector("#bk-import").onclick = () => file.click();
+  file.onchange = async () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f) return;
+    let data;
+    try { data = parseBackup(await f.text()); } catch (e) { return toast(e.message); }
+    const favs = (data.settings.favs ?? []).length;
+    const choice = await confirmSheet(
+      `<h2>Import backup?</h2><p>The file has <b>${data.articles.length}</b> rated papers and <b>${favs}</b> favourites${data.exported_at ? ` (exported ${esc(data.exported_at.slice(0, 10))})` : ""}.${data.skipped ? ` ${data.skipped} unreadable entries are skipped.` : ""}</p>
+       <p><b>Merge</b> keeps what is on this device and adds the file's data (the newer rating of a paper wins).<br>
+       <b>Replace</b> deletes everything on this device first.</p>`,
+      [["merge", "Merge", "primary"], ["replace", "Replace all", "danger"], ["cancel", "Cancel"]]);
+    if (choice === "cancel") return;
+    try { await applyBackup(data, choice); } catch (e) { return toast(`Import failed: ${e.message}`); }
+    toast("Import done. Reloading…");
+    setTimeout(() => location.reload(), 600);
+  };
+  $view.querySelector("#bk-erase").onclick = async () => {
+    const ok = await confirmSheet(`<h2>Erase data on this device?</h2><p>This deletes all your ratings, favourites, topics and the taste model from this browser. It cannot be undone. Export a backup first if you might want it back. You stay signed in.</p>`,
+      [["erase", "Erase everything", "danger"], ["cancel", "Cancel"]]);
+    if (ok !== "erase") return;
+    await eraseLocalData();
+    location.reload();
+  };
 }
 
 function renderIntro() {
@@ -562,6 +644,8 @@ async function render() {
   if (state.tab === "latest" && state.hub) await renderHub();
   else if (state.tab === "likedbatch") await renderLikedBatch();
   else if (state.tab === "favs") await renderFavs();
+  else if (state.tab === "account") renderAccount();
+  else if (state.tab === "backup") await renderBackup();
   else if (state.tab === "latest" || state.tab === "explore") {
     const latest = state.tab === "latest", d = decks.explore;
     if (latest ? ring.stale : d.stale || !d.queue.length) {
@@ -589,7 +673,10 @@ document.addEventListener("keydown", (e) => {
   if (dir) { e.preventDefault(); decide(dir); }
 });
 
+onAuthChange(() => { if (state.tab === "account") renderAccount(); });
+
 (async function init() {
+  await initAuth();
   state.categories = await getSetting("categories", []);
   state.favs = new Map((await getSetting("favs", [])).map((a) => [a.id, a]));
   state.ratings = new Map((await getRated()).map((r) => [r.id, r.rating]));

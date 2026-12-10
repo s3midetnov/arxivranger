@@ -3,6 +3,7 @@
   "dim": 768,
   "class": "SentenceTransformerEncoder",
   "model_id": "J0nasW/sciembed-full",
+  "revision": "f3fd892094bf94e3afaed87a2bca6d6e95798419",
   "max_seq_length": 512,
   "doc_template": "{title}\n\n{abstract}",
   "dtype": "float16",

@@ -1,6 +1,18 @@
 {
   "batches": [
     {
+      "date": "2026-12-18",
+      "file": "batches/2026-12-18.json",
+      "count": 1986,
+      "encoders": {
+        "sciembed": {
+          "dim": 768,
+          "file": "batches/2026-12-18.sciembed.f16",
+          "present": 1986
+        }
+      }
+    },
+    {
       "date": "2026-12-17",
       "file": "batches/2026-12-17.json",
       "count": 1876,
@@ -21,18 +33,6 @@
           "dim": 768,
           "file": "batches/2026-12-16.sciembed.f16",
           "present": 551
-        }
-      }
-    },
-    {
-      "date": "2026-12-15",
-      "file": "batches/2026-12-15.json",
-      "count": 3746,
-      "encoders": {
-        "sciembed": {
-          "dim": 768,
-          "file": "batches/2026-12-15.sciembed.f16",
-          "present": 3746
         }
       }
     }
